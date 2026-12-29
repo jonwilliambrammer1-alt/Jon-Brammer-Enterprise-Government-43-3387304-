@@ -108,3 +108,45 @@ test('summarizeNeonOmegaMetrics computes real counts from log seals and Meta Cor
   assert.equal(summary.buildLinked, true);
   assert.equal(summary.readinessLabel, '100/100');
 });
+
+test('Prime 4.5 Sovereign Nexus exposes Adaptive ML Engine and attaches live ML telemetry', () => {
+  const prime45 = getNeonOmegaStageSpec('prime-4.5');
+  assert.ok(prime45.capabilities.includes('Adaptive ML Engine'));
+
+  const payload = buildNeonOmegaHydraPayload({
+    command: 'Run Sovereign Nexus inference check',
+    state: {
+      stageId: 'prime-4.5',
+      evolutionCycle: 3,
+      executionMode: 'parallel-4-head',
+      lastEvolvedAtIso: '2026-12-29T05:00:00.000Z',
+    },
+    mlContext: {
+      enabled: true,
+      datasetId: 'moons',
+      architecture: '2→8→6→1',
+      activation: 'tanh',
+      optimizer: 'adam',
+      epoch: 120,
+      valAccuracy: 0.96,
+      valLoss: 0.14,
+      f1: 0.958,
+      auc: 0.992,
+      topIntentClass: 'orchestration',
+      topIntentConfidence: 0.84,
+      loocvAccuracy: 0.875,
+      intentSampleCount: 24,
+      clusterK: 4,
+      clusterIteration: 4,
+      clusterSilhouette: 0.71,
+      anomalyCount: 3,
+      updatedAtIso: '2026-12-29T05:00:00.000Z',
+    },
+  });
+  assert.match(payload.command, /PRIME 4\.5 SOVEREIGN NEXUS/);
+  assert.match(payload.command, /Sovereign Nexus ML:/);
+  assert.match(payload.command, /valAcc=96\.0%/);
+  assert.match(payload.command, /AUC=0\.992/);
+  assert.match(payload.currentPower, /\+ ML$/);
+});
+

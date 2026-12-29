@@ -1619,7 +1619,7 @@ export const ApexHyperAIHub: React.FC = () => {
           }`}
         >
           <Sparkles className="w-4 h-4 text-amber-300 animate-bounce" />
-          <span>Neon Omega Omniverse Prime 4.0 [Ascendant AI]</span>
+          <span>Neon Omega Omniverse Prime 4.5 [Sovereign Nexus ML]</span>
         </button>
       </div>
 
@@ -1688,7 +1688,9 @@ export const ApexHyperAIHub: React.FC = () => {
       {activeTab === 'laview' && <LaViewLoginHub />}
       {activeTab === 'override-logs' && <CallOverrideLogViewer />}
       {activeTab === 'neon-omega-command-terminal' && <NeonOmegaCommandTerminal />}
-      {activeTab === 'neon-omniverse-prime-supreme' && <NeonOmegaOmniversePrimeSupremeHub />}
+      {activeTab === 'neon-omniverse-prime-supreme' && (
+        <NeonOmegaOmniversePrimeSupremeHub onNavigateTab={(tabId) => setActiveTab(tabId)} />
+      )}
 
       {/* Tab 1: Command & Q&A */}
       {activeTab === 'command' && (

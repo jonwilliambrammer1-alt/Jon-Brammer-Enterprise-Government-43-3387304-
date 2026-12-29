@@ -1,3 +1,8 @@
+import {
+  formatMlContextSummary,
+  type NeonOmegaMlContext,
+} from './neonOmegaMlCore';
+
 export const NEON_OMEGA_STORAGE_KEY = 'apex_neon_omega_evolution_v1';
 export const NEON_OMEGA_LOGS_STORAGE_KEY = 'apex_omniverse_logs_v2';
 
@@ -44,14 +49,14 @@ export const NEON_OMEGA_STAGES: ReadonlyArray<NeonOmegaStageSpec> = [
     id: 'prime-4.5',
     version: '4.5',
     label: 'Prime 4.5 Sovereign Nexus',
-    subtitle: 'Next-Level Full Orchestration',
+    subtitle: 'Next-Level Full Orchestration + ML',
     description:
-      'Continuous cross-domain reasoning uniting all 8 live build domains, recursive verification gates, and parallel Hydra execution.',
+      'Continuous cross-domain reasoning uniting all 8 live build domains, in-browser Machine Learning (Deep MLP, Naive Bayes intent routing, K-Means++ anomaly clustering), recursive verification gates, and parallel Hydra execution.',
     capabilities: [
       'Full 8-Domain Context',
+      'Adaptive ML Engine',
       '4-Head Parallel Consensus',
       'Strict Integrity Verification',
-      'Continuous Evolution Cycle',
     ],
     defaultMode: 'parallel-4-head',
   },
@@ -133,6 +138,7 @@ export function buildNeonOmegaHydraPayload(params: {
     readinessScore: number;
     intelligenceTier: string;
   } | null;
+  mlContext?: NeonOmegaMlContext | null;
 }): {
   command: string;
   headMode: 'ALL_HEADS' | 'MULTI_HEAD_PARALLEL';
@@ -145,12 +151,14 @@ export function buildNeonOmegaHydraPayload(params: {
   const contextLine = ctx
     ? ` [Meta Core: ${ctx.boundDomains}/${ctx.totalDomains} domains, ${ctx.boundFiles} files, ${ctx.boundApiRoutes} API routes, readiness ${ctx.readinessScore}/100, tier ${ctx.intelligenceTier}]`
     : '';
+  const mlSummary = formatMlContextSummary(params.mlContext);
+  const mlLine = mlSummary ? ` [Sovereign Nexus ML: ${mlSummary}]` : '';
 
   return {
-    command: `[NEON OMEGA OMNIVERSE ${stage.label.toUpperCase()} · CYCLE ${params.state.evolutionCycle} · ULTIMATE INTELLIGERE]${contextLine}: ${params.command.trim()}`,
+    command: `[NEON OMEGA OMNIVERSE ${stage.label.toUpperCase()} · CYCLE ${params.state.evolutionCycle} · ULTIMATE INTELLIGERE]${contextLine}${mlLine}: ${params.command.trim()}`,
     headMode: parallel ? 'MULTI_HEAD_PARALLEL' : 'ALL_HEADS',
     multiHeadParallel: parallel,
-    currentPower: `${stage.label} · Cycle ${params.state.evolutionCycle} · 90 Certs + Build One`,
+    currentPower: `${stage.label} · Cycle ${params.state.evolutionCycle} · 90 Certs + Build One${mlSummary ? ' + ML' : ''}`,
   };
 }
 

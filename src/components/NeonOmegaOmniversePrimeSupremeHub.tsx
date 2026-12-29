@@ -33,6 +33,23 @@ import {
   type NeonOmegaEvolutionState,
   type NeonOmegaStageId,
 } from '../utils/neonOmegaEvolutionCore';
+import {
+  NEON_OMEGA_ML_SNAPSHOT_KEY,
+  normalizeMlContext,
+  type NeonOmegaMlContext,
+} from '../utils/neonOmegaMlCore';
+import { HYPER_ML_LEDGER_KEY } from '../utils/hyperMlEngineCore';
+import { SUPER_INTEL_HISTORY_STORAGE_KEY } from '../utils/geminiSuperIntelCore';
+import {
+  summarizeHyperMlLedger,
+  summarizeSuperIntelHistory,
+  type LinkedApexTabId,
+  type NexusHyperMlSummary,
+  type NexusSuperIntelSummary,
+} from '../utils/nexusIntegrationCore';
+import { NeonOmegaMlPanel } from './NeonOmegaMlPanel';
+import { NexusIntegrationBridge } from './NexusIntegrationBridge';
+import { UnifiedBuildEvolutionCard } from './UnifiedBuildEvolutionCard';
 
 interface HeadSeal {
   id: string;
@@ -89,7 +106,13 @@ const DEFAULT_LOGS: OmniverseLog[] = [
   },
 ];
 
-export const NeonOmegaOmniversePrimeSupremeHub: React.FC = () => {
+export interface NeonOmegaOmniversePrimeSupremeHubProps {
+  onNavigateTab?: (tabId: LinkedApexTabId) => void;
+}
+
+export const NeonOmegaOmniversePrimeSupremeHub: React.FC<NeonOmegaOmniversePrimeSupremeHubProps> = ({
+  onNavigateTab,
+}) => {
   const [evolutionState, setEvolutionState] = useState<NeonOmegaEvolutionState>(() =>
     normalizeNeonOmegaState(loadSavedState<Partial<NeonOmegaEvolutionState> | null>(NEON_OMEGA_STORAGE_KEY, null))
   );
@@ -112,8 +135,45 @@ export const NeonOmegaOmniversePrimeSupremeHub: React.FC = () => {
   const [logs, setLogs] = useState<OmniverseLog[]>(() =>
     loadSavedState<OmniverseLog[]>(NEON_OMEGA_LOGS_STORAGE_KEY, DEFAULT_LOGS)
   );
+  const [mlContext, setMlContext] = useState<NeonOmegaMlContext>(() =>
+    normalizeMlContext(
+      loadSavedState<Partial<NeonOmegaMlContext> | null>(NEON_OMEGA_ML_SNAPSHOT_KEY, null)
+    )
+  );
+  const [hyperMlSummary, setHyperMlSummary] = useState<NexusHyperMlSummary>(() =>
+    summarizeHyperMlLedger(loadSavedState<unknown>(HYPER_ML_LEDGER_KEY, []))
+  );
+  const [superIntelSummary, setSuperIntelSummary] = useState<NexusSuperIntelSummary>(() =>
+    summarizeSuperIntelHistory(loadSavedState<unknown>(SUPER_INTEL_HISTORY_STORAGE_KEY, []))
+  );
 
   const logsEndRef = useRef<HTMLDivElement>(null);
+  const commandInputRef = useRef<HTMLInputElement>(null);
+
+  const refreshLinkedModules = () => {
+    setHyperMlSummary(summarizeHyperMlLedger(loadSavedState<unknown>(HYPER_ML_LEDGER_KEY, [])));
+    setSuperIntelSummary(
+      summarizeSuperIntelHistory(loadSavedState<unknown>(SUPER_INTEL_HISTORY_STORAGE_KEY, []))
+    );
+    fetch('/api/meta-core/state')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const snap = data as MetaCoreSnapshot | null;
+        if (!snap?.summary || !snap?.config) return;
+        setMetaCoreContext({
+          boundDomains: snap.summary.boundDomainsCount,
+          totalDomains: snap.summary.totalDomainsCount,
+          boundFiles: snap.summary.boundFilesCount,
+          boundApiRoutes: snap.summary.boundApiRoutesCount,
+          readinessScore: snap.summary.readinessScore,
+          intelligenceTier: snap.config.intelligenceTier,
+          buildFingerprint: snap.summary.buildFingerprint,
+        });
+      })
+      .catch(() => undefined);
+    setStatusBanner('Synchronized live status across all linked AI & ML hubs.');
+    setTimeout(() => setStatusBanner(null), 3000);
+  };
 
   const currentStage = getNeonOmegaStageSpec(evolutionState.stageId);
 
@@ -210,6 +270,7 @@ export const NeonOmegaOmniversePrimeSupremeHub: React.FC = () => {
       command: text,
       state: evolutionState,
       metaCoreContext,
+      mlContext,
     });
 
     try {
@@ -328,6 +389,14 @@ export const NeonOmegaOmniversePrimeSupremeHub: React.FC = () => {
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
               <Lock className="w-3.5 h-3.5" />
               90 CERTS &amp; AES-256-GCM
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-indigo-500/20 text-indigo-200 border border-indigo-400/40 tabular-nums">
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              {mlContext.enabled
+                ? mlContext.epoch > 0
+                  ? `ML LIVE: ${(mlContext.valAccuracy * 100).toFixed(1)}% · EP ${mlContext.epoch}`
+                  : 'ML ENGINE READY'
+                : 'ML DETACHED'}
             </span>
           </div>
 
@@ -496,6 +565,81 @@ export const NeonOmegaOmniversePrimeSupremeHub: React.FC = () => {
         </div>
       </section>
 
+      {/* Unified Setup, Prediction & Evolution Build */}
+      <UnifiedBuildEvolutionCard
+        metaCoreReadiness={metaCoreContext?.readinessScore ?? null}
+        metaCoreDomains={metaCoreContext?.boundDomains ?? null}
+        metaCoreTotalDomains={metaCoreContext?.totalDomains ?? null}
+        onBuildCompleted={(report) => {
+          setHyperMlSummary(summarizeHyperMlLedger(loadSavedState<unknown>(HYPER_ML_LEDGER_KEY, [])));
+          setMlContext(report.mlContext);
+          setEvolutionState((prev) => ({
+            ...prev,
+            stageId: 'prime-4.5',
+            evolutionCycle: Math.max(prev.evolutionCycle, report.buildNumber + 2),
+            executionMode: 'parallel-4-head',
+            lastEvolvedAtIso: report.createdAtIso,
+          }));
+          setLogs((prev) => [
+            {
+              id: `log-ub-${report.id}`,
+              phase: `UNIFIED BUILD #${report.buildNumber} · ${report.profileLabel.toUpperCase()}`,
+              detail: `Combined 6 engines in ${report.runtimeMs}ms → Composite Score ${report.compositeScore.toFixed(1)}/100. Synced ${report.hyperMlEntries.length} tabular tournament runs to Hyper-ML Core and refreshed Sovereign Nexus ML telemetry.`,
+              timestamp: new Date().toLocaleTimeString(),
+              powerLevel: `Score ${report.compositeScore.toFixed(1)}/100`,
+              executionMode: 'parallel-4-head',
+            },
+            ...prev,
+          ]);
+          setStatusBanner(
+            `Unified Build #${report.buildNumber} (${report.profileLabel}) completed: ${report.compositeScore.toFixed(1)}/100 · all engines synced.`
+          );
+          setTimeout(() => setStatusBanner(null), 4000);
+        }}
+        onSendBriefToConsole={(brief) => {
+          setActiveCommand(brief);
+          setStatusBanner('Unified build brief loaded into the Hydra 4-Head console.');
+          commandInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          setTimeout(() => commandInputRef.current?.focus(), 200);
+          setTimeout(() => setStatusBanner(null), 3500);
+        }}
+      />
+
+      {/* Unified AI & ML Integration Bridge */}
+      <NexusIntegrationBridge
+        state={{
+          stageLabel: currentStage.label,
+          evolutionCycle: evolutionState.evolutionCycle,
+          metaCore: metaCoreContext,
+          hyperMl: hyperMlSummary,
+          superIntel: superIntelSummary,
+          sovereignMl: mlContext,
+        }}
+        onNavigateTab={onNavigateTab}
+        onRefreshLinks={refreshLinkedModules}
+        onRouteCombinedDirective={(directive) => {
+          setActiveCommand(directive);
+          setStatusBanner('Combined cross-engine audit directive loaded into the live console.');
+          commandInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          setTimeout(() => commandInputRef.current?.focus(), 200);
+          setTimeout(() => setStatusBanner(null), 3500);
+        }}
+      />
+
+      {/* Sovereign Nexus Machine Learning Engine */}
+      <NeonOmegaMlPanel
+        stageId={evolutionState.stageId}
+        stageLabel={currentStage.label}
+        onMlContextChange={setMlContext}
+        onRouteDirective={(directive) => {
+          setActiveCommand(directive);
+          setStatusBanner('Directive routed from Sovereign Nexus ML Intent Classifier to live console.');
+          commandInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          setTimeout(() => commandInputRef.current?.focus(), 200);
+          setTimeout(() => setStatusBanner(null), 3500);
+        }}
+      />
+
       {/* Live Terminal & Multi-Head Output */}
       <section className="bg-slate-950 text-white rounded-3xl p-6 sm:p-8 border border-slate-800 shadow-2xl space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
@@ -656,6 +800,7 @@ export const NeonOmegaOmniversePrimeSupremeHub: React.FC = () => {
           <div className="flex items-center gap-2 flex-1 min-w-0">
             <span className="pl-2 sm:pl-3 text-amber-400 font-bold shrink-0">&gt;</span>
             <input
+              ref={commandInputRef}
               type="text"
               value={activeCommand}
               onChange={(e) => setActiveCommand(e.target.value)}
