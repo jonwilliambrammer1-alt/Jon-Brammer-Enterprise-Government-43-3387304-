@@ -95,31 +95,80 @@ export const NexusIntegrationBridge: React.FC<NexusIntegrationBridgeProps> = ({
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {cards.map((card) => (
-          <button
-            key={card.id}
-            type="button"
-            data-testid={`nexus-link-${card.id}`}
-            onClick={() => onNavigateTab?.(card.id)}
-            className="text-left rounded-2xl bg-slate-900/70 hover:bg-slate-900 border border-slate-800 hover:border-cyan-500/40 p-4 space-y-1.5 transition-colors cursor-pointer group"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-white flex items-center gap-1">
-                <span>{card.title}</span>
-                <ArrowUpRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-cyan-400 transition-colors" />
-              </span>
-              <span
-                className={`text-[10px] font-bold tabular-nums shrink-0 ${
-                  card.isLive ? 'text-emerald-400' : 'text-amber-300'
+        {cards
+          .filter((card) => card.id !== 'aladdin-ml-core' && card.id !== 'laview')
+          .map((card) => (
+            <button
+              key={card.id}
+              type="button"
+              data-testid={`nexus-link-${card.id}`}
+              onClick={() => onNavigateTab?.(card.id)}
+              className="text-left rounded-2xl bg-slate-900/70 hover:bg-slate-900 border border-slate-800 hover:border-cyan-500/40 p-4 space-y-1.5 transition-colors cursor-pointer group"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-white flex items-center gap-1">
+                  <span>{card.title}</span>
+                  <ArrowUpRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-cyan-400 transition-colors" />
+                </span>
+                <span
+                  className={`text-[10px] font-bold tabular-nums shrink-0 ${
+                    card.isLive ? 'text-emerald-400' : 'text-amber-300'
+                  }`}
+                >
+                  {card.statusLabel}
+                </span>
+              </div>
+              <div className="text-[10px] text-cyan-300/90 uppercase">{card.role}</div>
+              <p className="text-[11px] text-slate-400 leading-snug line-clamp-2">{card.detail}</p>
+            </button>
+          ))}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        {cards
+          .filter((card) => card.id === 'aladdin-ml-core' || card.id === 'laview')
+          .map((card) => {
+            const isLaView = card.id === 'laview';
+            return (
+              <button
+                key={card.id}
+                type="button"
+                data-testid={`nexus-link-${card.id}`}
+                onClick={() => onNavigateTab?.(card.id)}
+                className={`w-full text-left rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition-colors cursor-pointer group ${
+                  isLaView
+                    ? 'bg-gradient-to-r from-sky-950/55 via-slate-900/80 to-indigo-950/40 hover:from-sky-950/75 border-sky-500/35 hover:border-sky-400/60'
+                    : 'bg-gradient-to-r from-emerald-950/50 via-slate-900/80 to-cyan-950/40 hover:from-emerald-950/70 border-emerald-500/35 hover:border-emerald-400/60'
                 }`}
               >
-                {card.statusLabel}
-              </span>
-            </div>
-            <div className="text-[10px] text-cyan-300/90 uppercase">{card.role}</div>
-            <p className="text-[11px] text-slate-400 leading-snug line-clamp-2">{card.detail}</p>
-          </button>
-        ))}
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-white">
+                    <span>{card.title}</span>
+                    <span
+                      className={`text-[10px] uppercase font-semibold ${
+                        isLaView ? 'text-sky-300' : 'text-emerald-300'
+                      }`}
+                    >
+                      {card.role}
+                    </span>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-white transition-colors" />
+                  </div>
+                  <p className="text-[11px] text-slate-300 leading-snug">{card.detail}</p>
+                </div>
+                <span
+                  className={`text-xs font-bold tabular-nums shrink-0 ${
+                    card.isLive
+                      ? isLaView
+                        ? 'text-sky-300'
+                        : 'text-emerald-300'
+                      : 'text-amber-300'
+                  }`}
+                >
+                  {card.statusLabel}
+                </span>
+              </button>
+            );
+          })}
       </div>
     </section>
   );

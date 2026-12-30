@@ -1,4 +1,7 @@
 import { formatMlContextSummary, type NeonOmegaMlContext } from './neonOmegaMlCore';
+import type { AladdinMlSnapshot } from './aladdinMlCore';
+import type { PortfolioRiskSnapshot } from './portfolioRiskCore';
+import type { LaViewAiSnapshot } from './laviewSecurityAiCore';
 
 export type LinkedApexTabId =
   | 'meta-core-build-one'
@@ -6,7 +9,9 @@ export type LinkedApexTabId =
   | 'gemini-super-intel'
   | 'ml-studio'
   | 'unified-ai'
-  | 'hydra-fusion';
+  | 'hydra-fusion'
+  | 'aladdin-ml-core'
+  | 'laview';
 
 export interface NexusMetaCoreSnapshot {
   boundDomains: number;
@@ -46,6 +51,9 @@ export interface UnifiedNexusState {
   hyperMl: NexusHyperMlSummary;
   superIntel: NexusSuperIntelSummary;
   sovereignMl: NeonOmegaMlContext | null;
+  aladdinMl?: AladdinMlSnapshot | null;
+  portfolioRisk?: PortfolioRiskSnapshot | null;
+  laviewAi?: LaViewAiSnapshot | null;
 }
 
 export function summarizeHyperMlLedger(rawLedger: unknown): NexusHyperMlSummary {
@@ -166,6 +174,37 @@ export function buildLinkedModuleCards(state: UnifiedNexusState): LinkedModuleCa
       isLive: true,
       detail: 'Executes parallel multi-head verified directives',
     },
+    {
+      id: 'aladdin-ml-core',
+      title: 'Aladdin ML & Portfolio Risk',
+      role: 'Risk, Portfolio, Bayes & Anomaly (Synthetic)',
+      statusLabel: state.aladdinMl
+        ? `VaR ${state.aladdinMl.var95.toFixed(1)}%`
+        : state.portfolioRisk
+        ? `Sharpe ${state.portfolioRisk.sharpeRatio.toFixed(2)}`
+        : 'Ready',
+      isLive: Boolean(state.aladdinMl || state.portfolioRisk),
+      detail:
+        state.aladdinMl && state.portfolioRisk
+          ? `Posterior ${state.aladdinMl.posteriorThreatPct.toFixed(1)}% (${state.aladdinMl.threatLevel.toUpperCase()}) · Portfolio σ ${state.portfolioRisk.volatilityPct.toFixed(1)}% · Sharpe ${state.portfolioRisk.sharpeRatio.toFixed(2)} · ${state.aladdinMl.flaggedAnomalies}/${state.aladdinMl.totalEntities} anomalies`
+          : state.aladdinMl
+          ? `Posterior ${state.aladdinMl.posteriorThreatPct.toFixed(1)}% (${state.aladdinMl.threatLevel.toUpperCase()}) · ${state.aladdinMl.flaggedAnomalies}/${state.aladdinMl.totalEntities} anomalies · Logistic ${state.aladdinMl.logisticAccuracy.toFixed(1)}%`
+          : state.portfolioRisk
+          ? `Portfolio Return ${state.portfolioRisk.expectedReturnPct.toFixed(1)}% · Vol ${state.portfolioRisk.volatilityPct.toFixed(1)}% · Top risk: ${state.portfolioRisk.topRiskAsset}`
+          : 'Monte Carlo VaR, BlackRock-style portfolio risk & Sharpe optimizer, Bayesian beliefs, and anomaly attribution',
+    },
+    {
+      id: 'laview',
+      title: 'LaView Camera AI',
+      role: 'Security Protocol Monitor & Self-Learning Loop',
+      statusLabel: state.laviewAi
+        ? `${state.laviewAi.fleetScore}/100 (${state.laviewAi.fleetGrade})`
+        : 'Ready',
+      isLive: Boolean(state.laviewAi),
+      detail: state.laviewAi
+        ? `${state.laviewAi.protocolsEnabled}/${state.laviewAi.protocolsTotal} protocols · AI Acc ${state.laviewAi.aiAccuracyPct.toFixed(1)}% · Cycle #${state.laviewAi.cycleCount} · ${state.laviewAi.flaggedEvents} alerts`
+        : 'Audits saved LaView cameras, enforces 8 security protocols, and adapts alert thresholds from feedback',
+    },
   ];
 }
 
@@ -185,12 +224,27 @@ export function buildUnifiedNexusContextLine(state: UnifiedNexusState): string {
   if (mlSummary) {
     parts.push(`NexusML=[${mlSummary}]`);
   }
+  if (state.aladdinMl) {
+    parts.push(
+      `AladdinML=[VaR95:${state.aladdinMl.var95.toFixed(1)}%,Threat:${state.aladdinMl.posteriorThreatPct.toFixed(1)}%,Anom:${state.aladdinMl.flaggedAnomalies}/${state.aladdinMl.totalEntities}]`
+    );
+  }
+  if (state.portfolioRisk) {
+    parts.push(
+      `PortfolioRisk=[Ret:${state.portfolioRisk.expectedReturnPct.toFixed(1)}%,Vol:${state.portfolioRisk.volatilityPct.toFixed(1)}%,Sharpe:${state.portfolioRisk.sharpeRatio.toFixed(2)}]`
+    );
+  }
+  if (state.laviewAi) {
+    parts.push(
+      `LaViewAI=[Score:${state.laviewAi.fleetScore}/100(${state.laviewAi.fleetGrade}),Protocols:${state.laviewAi.protocolsEnabled}/${state.laviewAi.protocolsTotal},Acc:${state.laviewAi.aiAccuracyPct.toFixed(1)}%,Cycle:${state.laviewAi.cycleCount}]`
+    );
+  }
   return parts.join(' | ');
 }
 
 export function buildCombinedSynthesisDirective(state: UnifiedNexusState): string {
   const summary = buildUnifiedNexusContextLine(state);
-  return `Execute unified ${state.stageLabel} (Cycle ${state.evolutionCycle}) cross-engine synthesis linking Meta Core / Build One, Hyper-ML Core, Gemini Super-Intel, ML Intelligence Core, Unified AI, and Hydra 4-Head consensus. Live telemetry: ${summary}. Identify highest-impact optimizations, security checks, and next integration action.`;
+  return `Execute unified ${state.stageLabel} (Cycle ${state.evolutionCycle}) cross-engine synthesis linking Meta Core / Build One, Hyper-ML Core, Gemini Super-Intel, ML Intelligence Core, Unified AI, Aladdin ML & Portfolio Risk (conceptual synthetic model), LaView Camera AI security protocols, and Hydra 4-Head consensus. Live telemetry: ${summary}. Identify highest-impact optimizations, security checks, and next integration action.`;
 }
 
 export function buildUnifiedNexusManifest(state: UnifiedNexusState): string {
@@ -206,6 +260,9 @@ export function buildUnifiedNexusManifest(state: UnifiedNexusState): string {
         hyperMl: state.hyperMl,
         superIntel: state.superIntel,
         sovereignMl: state.sovereignMl,
+        aladdinMl: state.aladdinMl ?? null,
+        portfolioRisk: state.portfolioRisk ?? null,
+        laviewAi: state.laviewAi ?? null,
       },
     },
     null,

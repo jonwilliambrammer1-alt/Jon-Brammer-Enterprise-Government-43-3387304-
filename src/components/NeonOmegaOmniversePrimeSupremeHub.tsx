@@ -41,6 +41,21 @@ import {
 import { HYPER_ML_LEDGER_KEY } from '../utils/hyperMlEngineCore';
 import { SUPER_INTEL_HISTORY_STORAGE_KEY } from '../utils/geminiSuperIntelCore';
 import {
+  ALADDIN_ML_STORAGE_KEY,
+  normalizeAladdinSnapshot,
+  type AladdinMlSnapshot,
+} from '../utils/aladdinMlCore';
+import {
+  PORTFOLIO_RISK_STORAGE_KEY,
+  normalizePortfolioRiskSnapshot,
+  type PortfolioRiskSnapshot,
+} from '../utils/portfolioRiskCore';
+import {
+  LAVIEW_AI_SNAPSHOT_KEY,
+  normalizeLaViewAiSnapshot,
+  type LaViewAiSnapshot,
+} from '../utils/laviewSecurityAiCore';
+import {
   summarizeHyperMlLedger,
   summarizeSuperIntelHistory,
   type LinkedApexTabId,
@@ -146,6 +161,15 @@ export const NeonOmegaOmniversePrimeSupremeHub: React.FC<NeonOmegaOmniversePrime
   const [superIntelSummary, setSuperIntelSummary] = useState<NexusSuperIntelSummary>(() =>
     summarizeSuperIntelHistory(loadSavedState<unknown>(SUPER_INTEL_HISTORY_STORAGE_KEY, []))
   );
+  const [aladdinSnapshot, setAladdinSnapshot] = useState<AladdinMlSnapshot | null>(() =>
+    normalizeAladdinSnapshot(loadSavedState<unknown>(ALADDIN_ML_STORAGE_KEY, null))
+  );
+  const [portfolioRiskSnapshot, setPortfolioRiskSnapshot] = useState<PortfolioRiskSnapshot | null>(() =>
+    normalizePortfolioRiskSnapshot(loadSavedState<unknown>(PORTFOLIO_RISK_STORAGE_KEY, null))
+  );
+  const [laviewAiSnapshot, setLaviewAiSnapshot] = useState<LaViewAiSnapshot | null>(() =>
+    normalizeLaViewAiSnapshot(loadSavedState<unknown>(LAVIEW_AI_SNAPSHOT_KEY, null))
+  );
 
   const logsEndRef = useRef<HTMLDivElement>(null);
   const commandInputRef = useRef<HTMLInputElement>(null);
@@ -154,6 +178,15 @@ export const NeonOmegaOmniversePrimeSupremeHub: React.FC<NeonOmegaOmniversePrime
     setHyperMlSummary(summarizeHyperMlLedger(loadSavedState<unknown>(HYPER_ML_LEDGER_KEY, [])));
     setSuperIntelSummary(
       summarizeSuperIntelHistory(loadSavedState<unknown>(SUPER_INTEL_HISTORY_STORAGE_KEY, []))
+    );
+    setAladdinSnapshot(
+      normalizeAladdinSnapshot(loadSavedState<unknown>(ALADDIN_ML_STORAGE_KEY, null))
+    );
+    setPortfolioRiskSnapshot(
+      normalizePortfolioRiskSnapshot(loadSavedState<unknown>(PORTFOLIO_RISK_STORAGE_KEY, null))
+    );
+    setLaviewAiSnapshot(
+      normalizeLaViewAiSnapshot(loadSavedState<unknown>(LAVIEW_AI_SNAPSHOT_KEY, null))
     );
     fetch('/api/meta-core/state')
       .then((res) => (res.ok ? res.json() : null))
@@ -614,6 +647,9 @@ export const NeonOmegaOmniversePrimeSupremeHub: React.FC<NeonOmegaOmniversePrime
           hyperMl: hyperMlSummary,
           superIntel: superIntelSummary,
           sovereignMl: mlContext,
+          aladdinMl: aladdinSnapshot,
+          portfolioRisk: portfolioRiskSnapshot,
+          laviewAi: laviewAiSnapshot,
         }}
         onNavigateTab={onNavigateTab}
         onRefreshLinks={refreshLinkedModules}

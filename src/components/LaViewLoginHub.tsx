@@ -42,8 +42,13 @@ import {
   safeRemoveStorageItem,
   safeSetStorageItem,
 } from '../utils/buildPersistence';
+import { LaViewSecurityAiPanel } from './LaViewSecurityAiPanel';
 
-export const LaViewLoginHub: React.FC = () => {
+interface LaViewLoginHubProps {
+  onNavigateTab?: (tabId: 'neon-omniverse-prime-supreme' | 'aladdin-ml-core' | 'hydra-fusion') => void;
+}
+
+export const LaViewLoginHub: React.FC<LaViewLoginHubProps> = ({ onNavigateTab }) => {
   // Server-backed session state (token strictly in memory, never in localStorage)
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [configured, setConfigured] = useState<boolean>(false);
@@ -1179,6 +1184,13 @@ export const LaViewLoginHub: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Integrated Camera AI Security Monitor & Protocol Optimizer */}
+      <LaViewSecurityAiPanel
+        devices={profiles}
+        regionLabel={regionOption.label}
+        onNavigateTab={onNavigateTab}
+      />
     </section>
   );
 };

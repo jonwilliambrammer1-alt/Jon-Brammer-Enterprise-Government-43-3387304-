@@ -78,6 +78,7 @@ import { MetaCoreEngineBuildOneHub } from './MetaCoreEngineBuildOneHub';
 import { VaultEncryptedBackupPanel } from './VaultEncryptedBackupPanel';
 import { ThreatMatrixWidget } from './ThreatMatrixWidget';
 import { SecurityEventTicker } from './SecurityEventTicker';
+import { AladdinMlCoreHub } from './AladdinMlCoreHub';
 import {
   META_CORE_UPDATED_EVENT,
   type MetaCoreSnapshot,
@@ -107,7 +108,7 @@ import {
 } from '../utils/chainLinkCore';
 
 export const ApexHyperAIHub: React.FC = () => {
-  type ApexTab = 'threat-matrix' | 'meta-core-build-one' | 'hyper-ml-core' | 'gemini-super-intel' | 'laview' | 'tactical-grid' | 'burn-notice' | 'agency-burn-noticer' | 'github-build-feed' | 'neural-gov-com' | 'crypto-mining' | 'gov-tracker' | 'gemini-helium' | 'ein-compliance' | 'chain-link' | 'unified-ai' | 'gov-comms' | 'hydra-fusion' | 'ml-studio' | 'master-override' | 'rf-transponder' | 'certified-line' | 'vpn-rotator' | 'signal-protocol' | 'quantum-rotation-matrix' | 'tactical-radar' | 'social-shield' | 'voice-override' | 'voice-commands' | 'youtube' | 'override-logs' | 'command' | 'evolution' | 'vault' | 'terminal' | 'neural-sim' | 'comms' | 'agent' | 'firmware' | 'weights' | 'qumulo' | 'diagnostics' | 'sandbox' | 'subroutines' | 'network-ingest' | 'python-cs-evolve' | 'multiverse-terminal' | 'cyber-security' | 'satellite-uplink' | 'neon-omega' | 'ultimate-superpower' | 'global-supremacy' | 'omega-comms' | 'neon-omega-prime-supreme' | 'device-intercept' | 'facial-voice-match' | 'neon-omega-command-terminal' | 'neon-omniverse-prime-supreme';
+  type ApexTab = 'threat-matrix' | 'meta-core-build-one' | 'hyper-ml-core' | 'aladdin-ml-core' | 'gemini-super-intel' | 'laview' | 'tactical-grid' | 'burn-notice' | 'agency-burn-noticer' | 'github-build-feed' | 'neural-gov-com' | 'crypto-mining' | 'gov-tracker' | 'gemini-helium' | 'ein-compliance' | 'chain-link' | 'unified-ai' | 'gov-comms' | 'hydra-fusion' | 'ml-studio' | 'master-override' | 'rf-transponder' | 'certified-line' | 'vpn-rotator' | 'signal-protocol' | 'quantum-rotation-matrix' | 'tactical-radar' | 'social-shield' | 'voice-override' | 'voice-commands' | 'youtube' | 'override-logs' | 'command' | 'evolution' | 'vault' | 'terminal' | 'neural-sim' | 'comms' | 'agent' | 'firmware' | 'weights' | 'qumulo' | 'diagnostics' | 'sandbox' | 'subroutines' | 'network-ingest' | 'python-cs-evolve' | 'multiverse-terminal' | 'cyber-security' | 'satellite-uplink' | 'neon-omega' | 'ultimate-superpower' | 'global-supremacy' | 'omega-comms' | 'neon-omega-prime-supreme' | 'device-intercept' | 'facial-voice-match' | 'neon-omega-command-terminal' | 'neon-omniverse-prime-supreme';
   const [activeTab, setActiveTab] = useState<ApexTab>(() => {
     if (typeof window !== 'undefined') {
       const paramTab = new URLSearchParams(window.location.search).get('tab');
@@ -116,6 +117,7 @@ export const ApexHyperAIHub: React.FC = () => {
         paramTab === 'meta-core-build-one' ||
         paramTab === 'neon-omniverse-prime-supreme' ||
         paramTab === 'hyper-ml-core' ||
+        paramTab === 'aladdin-ml-core' ||
         paramTab === 'gemini-super-intel' ||
         paramTab === 'laview' ||
         paramTab === 'tactical-grid' ||
@@ -1020,6 +1022,7 @@ export const ApexHyperAIHub: React.FC = () => {
 
         <button
           type="button"
+          data-testid="tab-laview"
           onClick={() => setActiveTab('laview')}
           className={`flex items-center space-x-2 px-5 py-3 rounded-2xl font-bold text-sm transition-all whitespace-nowrap cursor-pointer ${
             activeTab === 'laview'
@@ -1028,7 +1031,7 @@ export const ApexHyperAIHub: React.FC = () => {
           }`}
         >
           <Camera className={`w-4 h-4 ${activeTab === 'laview' ? 'text-white' : 'text-sky-600'}`} />
-          <span>LaView Login</span>
+          <span>LaView Camera AI &amp; Login</span>
         </button>
 
         <button
@@ -1057,6 +1060,20 @@ export const ApexHyperAIHub: React.FC = () => {
         >
           <Cpu className={`w-4 h-4 ${activeTab === 'hyper-ml-core' ? 'text-slate-950' : 'text-emerald-600'}`} />
           <span>Hyper-ML Core & Engine</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="tab-aladdin-ml-core"
+          onClick={() => setActiveTab('aladdin-ml-core')}
+          className={`flex items-center space-x-2 px-5 py-3 rounded-2xl font-bold text-sm transition-all whitespace-nowrap cursor-pointer ${
+            activeTab === 'aladdin-ml-core'
+              ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-lg shadow-emerald-600/30'
+              : 'bg-white text-slate-700 hover:bg-slate-50 border border-slate-200'
+          }`}
+        >
+          <ShieldCheck className={`w-4 h-4 ${activeTab === 'aladdin-ml-core' ? 'text-white' : 'text-emerald-600'}`} />
+          <span>Aladdin ML &amp; Portfolio Risk</span>
         </button>
 
         <button
@@ -1647,6 +1664,9 @@ export const ApexHyperAIHub: React.FC = () => {
       {activeTab === 'gemini-helium' && <GeminiHeliumHub />}
       {activeTab === 'gemini-super-intel' && <GeminiSuperIntelHub />}
       {activeTab === 'hyper-ml-core' && <HyperMlCoreHub />}
+      {activeTab === 'aladdin-ml-core' && (
+        <AladdinMlCoreHub onNavigateTab={(tabId) => setActiveTab(tabId)} />
+      )}
       {activeTab === 'meta-core-build-one' && <MetaCoreEngineBuildOneHub />}
       {activeTab === 'ein-compliance' && <EinComplianceHub />}
       {activeTab === 'chain-link' && <ChainLinkCricketHub />}
@@ -1685,7 +1705,9 @@ export const ApexHyperAIHub: React.FC = () => {
       {activeTab === 'crypto-mining' && <CryptoMiningCollectorHub />}
       {activeTab === 'gov-tracker' && <GovTrackerAiHub />}
       {activeTab === 'youtube' && <YouTubeHub />}
-      {activeTab === 'laview' && <LaViewLoginHub />}
+      {activeTab === 'laview' && (
+        <LaViewLoginHub onNavigateTab={(tabId) => setActiveTab(tabId)} />
+      )}
       {activeTab === 'override-logs' && <CallOverrideLogViewer />}
       {activeTab === 'neon-omega-command-terminal' && <NeonOmegaCommandTerminal />}
       {activeTab === 'neon-omniverse-prime-supreme' && (
