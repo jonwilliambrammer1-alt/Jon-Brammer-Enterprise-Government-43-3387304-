@@ -27,6 +27,7 @@ import {
 import { loadSavedState, saveState } from '../utils/buildPersistence';
 import { formatRemainingCountdown } from '../utils/burnNoticeLiveCore';
 import { AgencyDirectoryMatrix } from './AgencyDirectoryMatrix';
+import { BurnNoticeAiPanel } from './BurnNoticeAiPanel';
 import {
   AGENCY_BURN_ACTIVE_KEY,
   AGENCY_BURN_AUTHORITY_LINE,
@@ -1332,6 +1333,27 @@ export const AgencyBurnNoticerHub: React.FC = () => {
           </div>
         )}
       </section>
+
+      {/* Unified Burn Notice & All-Agency AI Supervisor */}
+      <BurnNoticeAiPanel
+        compact
+        onApplyDraftSuggestion={(draft) => {
+          setTarget(draft.suggestedTarget);
+          setRemediation(draft.remediation);
+          if (AGENCY_BURN_SEVERITIES.some((s) => s.id === draft.severity)) {
+            handleSeverityChange(draft.severity as AgencyBurnSeverity);
+          }
+          if (Array.isArray(draft.recommendedDeskIds) && draft.recommendedDeskIds.length > 0) {
+            const validIds = draft.recommendedDeskIds.filter((id) =>
+              AGENCY_DESKS.some((d) => d.id === id)
+            ) as AgencyDeskId[];
+            if (validIds.length > 0) {
+              setPrimaryDesk(validIds[0]);
+              setRecipientDesks(validIds);
+            }
+          }
+        }}
+      />
 
       {/* Live Agency Feed Panel */}
       <section

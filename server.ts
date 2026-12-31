@@ -183,6 +183,38 @@ import {
 } from './src/utils/buildIntegrationServer.ts';
 import { MetaCoreEngineServer } from './src/utils/metaCoreEngineServer.ts';
 import { NeuralGovComServer } from './src/utils/neuralGovComServer.ts';
+import {
+  SlidingWindowRateLimiter,
+  buildSecurityHeaders,
+  isSameOriginMutationAllowed,
+  resolveVaultKeyHex,
+  sanitizePlainObject,
+} from './src/utils/serverHardening.ts';
+import { MultiAgentSupervisorServer } from './src/utils/multiAgentServer.ts';
+import { FrameworkNetworkServer } from './src/utils/frameworkNetworkServer.ts';
+import { MULTI_AGENT_NETWORK_PROTOCOLS } from './src/utils/multiAgentLearning.ts';
+import {
+  SAFE_PROBE_ALLOWLIST,
+  buildConnectivityContextLine,
+  deriveMlActivationFeatures,
+  summarizeConnectivity,
+  type ConnectorResult,
+  type LiveConnectivitySnapshot,
+} from './src/utils/networkConnectorsCore.ts';
+import {
+  buildBurnNoticeAiContextLine,
+  buildBurnNoticeAiFallbackBriefing,
+  buildBurnNoticeAiPrompt,
+  buildDeterministicDraftSuggestion,
+  evaluateBurnNoticeAiMetrics,
+  extractAdvisoryConnectivity,
+  type BurnNoticeAiReport,
+  type BurnNoticeAiSnapshot,
+} from './src/utils/burnNoticeAiCore.ts';
+
+let getActiveMultiAgentContext: () => string = () =>
+  'Multi-agent ML and networking mesh initializing.';
+import { NETWORK_PROTOCOLS } from './src/utils/networkProtocolsCore.ts';
 
 dotenv.config();
 
@@ -197,11 +229,16 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Server-side AES-256-GCM sealing key (never sent to browser)
-const HYDRA_VAULT_KEY = crypto
-  .createHash('sha256')
-  .update(process.env.HYDRA_VAULT_SECRET || process.env.GEMINI_API_KEY || 'apex-synapse-hydra-quantum-vault-43-3387304')
-  .digest();
+// Server-side AES-256-GCM sealing key (never sent to browser; ephemeral CSPRNG fallback if env unset)
+const vaultKeyResolution = resolveVaultKeyHex(process.env);
+const HYDRA_VAULT_KEY = vaultKeyResolution.ephemeral
+  ? crypto.randomBytes(32)
+  : crypto.createHash('sha256').update(vaultKeyResolution.secretMaterial).digest();
+if (vaultKeyResolution.ephemeral) {
+  console.warn(
+    'HYDRA_VAULT_SECRET and GEMINI_API_KEY are unset; using an ephemeral in-memory vault key for this server run.'
+  );
+}
 
 // Server-authoritative locked scrambler state attached to outgoing calls from 512-568-4013
 let serverScramblerState: ScramblerLockConfig = createDefaultScramblerConfig();
@@ -524,6 +561,65 @@ async function callGeminiWithFallback(ai: GoogleGenAI, baseParams: any) {
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  const apiRateLimiter = new SlidingWindowRateLimiter({
+    maxRequests: 300,
+    windowMs: 60_000,
+    maxTrackedClients: 2000,
+  });
+
+  // Defensive HTTP security headers (iframe-compatible for AI Studio preview)
+  app.use((req, res, next) => {
+    const isHttps =
+      req.secure ||
+      (typeof req.headers['x-forwarded-proto'] === 'string' &&
+        req.headers['x-forwarded-proto'].split(',')[0].trim() === 'https');
+    const headers = buildSecurityHeaders({
+      requestPath: req.path || '/',
+      isProduction: process.env.NODE_ENV === 'production',
+      isHttps,
+    });
+    for (const h of headers) {
+      res.setHeader(h.name, h.value);
+    }
+    next();
+  });
+
+  // Same-origin mutation guard and sliding-window rate limiting on API routes
+  app.use('/api', (req, res, next) => {
+    const fullPath = req.originalUrl.split('?')[0] || req.path;
+    if (
+      !isSameOriginMutationAllowed({
+        method: req.method,
+        requestPath: fullPath,
+        originHeader: typeof req.headers.origin === 'string' ? req.headers.origin : undefined,
+        hostHeader: typeof req.headers.host === 'string' ? req.headers.host : undefined,
+        forwardedHostHeader:
+          typeof req.headers['x-forwarded-host'] === 'string'
+            ? req.headers['x-forwarded-host']
+            : undefined,
+      })
+    ) {
+      return res.status(403).json({ error: 'Cross-origin request rejected by server policy.' });
+    }
+
+    const clientIp =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0].trim()
+        : req.ip) || 'unknown';
+    const limitResult = apiRateLimiter.check(clientIp);
+    if (!limitResult.allowed) {
+      res.setHeader('Retry-After', String(limitResult.retryAfterSec));
+      return res.status(429).json({
+        error: 'Too many requests. Please wait a moment and try again.',
+        retryAfterSec: limitResult.retryAfterSec,
+      });
+    }
+    next();
+  });
+
   app.use(
     express.json({
       limit: '10mb',
@@ -537,6 +633,25 @@ async function startServer() {
       },
     })
   );
+
+  // Return clean 400 JSON on malformed JSON payloads instead of stack traces
+  app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) {
+      return res.status(400).json({ error: 'Malformed JSON request body.' });
+    }
+    if (err && err.type === 'entity.too.large') {
+      return res.status(413).json({ error: 'Request payload exceeds the maximum allowed size.' });
+    }
+    return next(err);
+  });
+
+  // Strip prototype-pollution keys from incoming JSON bodies
+  app.use('/api', (req, _res, next) => {
+    if (req.body && typeof req.body === 'object') {
+      req.body = sanitizePlainObject(req.body);
+    }
+    next();
+  });
 
   // Unified Full-Build -> GitHub Automatic Feed write-event bridge (metadata only; never logs bodies or credentials)
   let onBuildModuleEvent:
@@ -4768,7 +4883,7 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
         model: GEMINI_HELIUM_MODEL,
         store: false,
         system_instruction:
-          'You are an expert machine learning engineer. Analyze the tabular dataset summary and baseline metrics, then recommend a concrete model upgrade, practical hyperparameters, high-signal feature engineering steps, a rigorous validation checklist, and a clean minimal scikit-learn Python snippet using the actual column names. Return strictly valid JSON matching the schema.',
+          `You are an expert machine learning engineer. Analyze the tabular dataset summary and baseline metrics, then recommend a concrete model upgrade, practical hyperparameters, high-signal feature engineering steps, a rigorous validation checklist, and a clean minimal scikit-learn Python snippet using the actual column names. Return strictly valid JSON matching the schema. Live multi-agent mesh context: ${getActiveMultiAgentContext()}`,
         input: `Dataset summary and baseline metrics:\n${promptPayload}`,
         generation_config: { thinking_level: thinkingLevel },
         response_format: {
@@ -4873,7 +4988,7 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
       const interaction = await aiClient.interactions.create({
         model: GEMINI_HELIUM_MODEL,
         store: false,
-        system_instruction: SUPER_AI_MODE_INSTRUCTIONS[aiMode],
+        system_instruction: `${SUPER_AI_MODE_INSTRUCTIONS[aiMode]}\n\nLive multi-agent ML and networking mesh context:\n${getActiveMultiAgentContext()}`,
         input: fullInput,
         generation_config: { thinking_level: thinkingLevel },
         response_format: {
@@ -5105,6 +5220,587 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
     }
   });
 
+  // Autonomous Multi-Agent Supervisor (runs scheduled safe checks while server process is active)
+  const multiAgentSupervisor = new MultiAgentSupervisorServer({
+    vaultDir,
+    collectSignals: () => {
+      let vaultArchiveCount = 0;
+      try {
+        if (fs.existsSync(vaultDir)) {
+          vaultArchiveCount = fs
+            .readdirSync(vaultDir)
+            .filter((f) => f.endsWith('.enc.json')).length;
+        }
+      } catch {
+        vaultArchiveCount = 0;
+      }
+      return {
+        geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+        persistentVaultKey: !vaultKeyResolution.ephemeral,
+        securityHeadersEnabled: true,
+        rateLimiterEnabled: true,
+        vaultArchiveCount,
+        networkProtocolCount: NETWORK_PROTOCOLS.length,
+        uptimeSeconds: Math.floor(process.uptime()),
+        firestoreRulesPresent: fs.existsSync(path.resolve(__dirname, 'firestore.rules')),
+        cameraModuleReady:
+          fs.existsSync(path.resolve(__dirname, 'src/utils/cameraFeedEngine.ts')) &&
+          fs.existsSync(path.resolve(__dirname, 'src/components/LiveCameraFeedHub.tsx')),
+      };
+    },
+  });
+  let lastConnectivitySnapshot: LiveConnectivitySnapshot | null = null;
+  let lastBurnNoticeAiReport: BurnNoticeAiReport | null = null;
+
+  function getBurnNoticeAiSnapshot(): BurnNoticeAiSnapshot {
+    const internalSnap = burnNoticeLive.getSnapshot();
+    const agencySnap = agencyBurnLive.getSnapshot();
+    const metrics = evaluateBurnNoticeAiMetrics(internalSnap.state, agencySnap.state);
+    return {
+      metrics,
+      lastReport: lastBurnNoticeAiReport,
+      advisoryConnectivity: extractAdvisoryConnectivity(lastConnectivitySnapshot),
+    };
+  }
+
+  getActiveMultiAgentContext = () => {
+    const burnSnap = getBurnNoticeAiSnapshot();
+    return `${multiAgentSupervisor.getAiContextSummary()} ${buildConnectivityContextLine(lastConnectivitySnapshot)} ${buildBurnNoticeAiContextLine(burnSnap.metrics)}`;
+  };
+
+  app.get('/api/multi-agents/status', (_req, res) => {
+    res.json({
+      ...multiAgentSupervisor.getSnapshot(),
+      protocolsCatalog: MULTI_AGENT_NETWORK_PROTOCOLS,
+    });
+  });
+
+  app.get('/api/multi-agents/protocols', (_req, res) => {
+    const snap = multiAgentSupervisor.getSnapshot();
+    res.json({
+      protocols: MULTI_AGENT_NETWORK_PROTOCOLS,
+      mesh: snap.state.mesh,
+      learning: snap.state.learning,
+    });
+  });
+
+  app.post('/api/multi-agents/run-sweep', (_req, res) => {
+    res.json({
+      ...multiAgentSupervisor.runSweep('manual'),
+      protocolsCatalog: MULTI_AGENT_NETWORK_PROTOCOLS,
+    });
+  });
+
+  app.post('/api/multi-agents/feedback', (req, res) => {
+    const body = req.body || {};
+    const agentId = typeof body.agentId === 'string' ? body.agentId.trim() : '';
+    const rating = body.rating;
+    if (!agentId || (rating !== 'helpful' && rating !== 'needs-tuning')) {
+      return res.status(400).json({ error: 'Valid agentId and rating (helpful or needs-tuning) are required.' });
+    }
+    const updated = multiAgentSupervisor.submitFeedback(agentId as any, rating);
+    res.json({ ...updated, protocolsCatalog: MULTI_AGENT_NETWORK_PROTOCOLS });
+  });
+
+  app.post('/api/multi-agents/train', (req, res) => {
+    const body = req.body || {};
+    const rawEpochs = Number(body.epochs);
+    const epochs = Number.isFinite(rawEpochs) ? Math.min(5, Math.max(1, Math.floor(rawEpochs))) : 3;
+    const updated = multiAgentSupervisor.runLearningCycle(epochs);
+    res.json({ ...updated, protocolsCatalog: MULTI_AGENT_NETWORK_PROTOCOLS });
+  });
+
+  // Build Framework, SHA-256 Integrity Baseline & Internal Network Fabric
+  const frameworkNetwork = new FrameworkNetworkServer({
+    rootDir: __dirname,
+    vaultDir,
+    getEnvSignals: () => ({
+      geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      persistentVaultKey: !vaultKeyResolution.ephemeral,
+    }),
+  });
+
+  app.get('/api/framework/status', (_req, res) => {
+    res.json(frameworkNetwork.verify(false));
+  });
+
+  app.post('/api/framework/verify', (_req, res) => {
+    res.json(frameworkNetwork.verify(false));
+  });
+
+  app.post('/api/framework/lock-baseline', (_req, res) => {
+    res.json(frameworkNetwork.verify(true));
+  });
+
+  async function runLiveConnectivityProbes(): Promise<ConnectorResult[]> {
+    const checkedAt = new Date().toISOString();
+
+    const externalProbes = await Promise.all(
+      SAFE_PROBE_ALLOWLIST.map(async (target): Promise<ConnectorResult> => {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 4000);
+        const start = performance.now();
+        try {
+          const response = await fetch(target.url, {
+            method: target.method,
+            signal: controller.signal,
+            headers: { Accept: 'application/json,text/plain,*/*' },
+          });
+          const latencyMs = Math.max(1, Math.round(performance.now() - start));
+          let detail = `HTTP ${response.status} reachable`;
+
+          if (response.ok && target.id === 'github-status') {
+            try {
+              const json = (await response.json()) as any;
+              if (json?.status?.description) {
+                detail = `GitHub: ${String(json.status.description).slice(0, 60)}`;
+              }
+            } catch {
+              // ignore parse error
+            }
+          } else if (response.ok && target.id === 'pypi-ml-sklearn') {
+            try {
+              const json = (await response.json()) as any;
+              if (json?.info?.version) {
+                detail = `scikit-learn latest v${String(json.info.version).slice(0, 24)}`;
+              }
+            } catch {
+              // ignore parse error
+            }
+          } else if (response.ok && target.id === 'cisa-kev-advisory') {
+            const lastMod = response.headers.get('last-modified');
+            detail = lastMod
+              ? `CISA KEV reachable · updated ${lastMod.slice(0, 22)}`
+              : 'CISA KEV catalog reachable (HTTP 200)';
+          } else if (response.ok && target.id === 'nist-nvd-advisory') {
+            try {
+              const json = (await response.json()) as any;
+              const total = Number(json?.totalResults);
+              if (Number.isFinite(total) && total > 0) {
+                detail = `NIST NVD: ${total.toLocaleString('en-US')} CVEs indexed`;
+              } else {
+                detail = 'NIST NVD CVE API reachable';
+              }
+            } catch {
+              detail = 'NIST NVD CVE API reachable';
+            }
+          } else if (target.id === 'gemini-endpoint') {
+            const keyReady = Boolean(process.env.GEMINI_API_KEY?.trim());
+            detail = keyReady
+              ? `Reachable · GEMINI_API_KEY configured`
+              : `Reachable · GEMINI_API_KEY unset`;
+          } else if (target.id === 'firestore-endpoint') {
+            const rulesReady = fs.existsSync(path.resolve(__dirname, 'firestore.rules'));
+            detail = rulesReady
+              ? `Reachable · firestore.rules present`
+              : `Reachable · rules file missing`;
+          } else if (target.id === 'internet-https' && response.status === 204) {
+            detail = 'Public HTTPS reachability verified (204)';
+          }
+
+          return {
+            id: target.id,
+            name: target.name,
+            zone: target.zone,
+            endpointLabel: target.endpointLabel,
+            protocol: target.protocol,
+            status: response.ok || response.status === 204 ? 'online' : 'degraded',
+            latencyMs,
+            httpStatus: response.status,
+            detail,
+            checkedAt,
+          };
+        } catch (err: any) {
+          const latencyMs = Math.max(0, Math.round(performance.now() - start));
+          const isTimeout = err?.name === 'AbortError';
+          return {
+            id: target.id,
+            name: target.name,
+            zone: target.zone,
+            endpointLabel: target.endpointLabel,
+            protocol: target.protocol,
+            status: 'offline',
+            latencyMs,
+            detail: isTimeout ? 'Timed out (4s limit)' : 'Unreachable from current runtime',
+            checkedAt,
+          };
+        } finally {
+          clearTimeout(timeout);
+        }
+      })
+    );
+
+    const maSnap = multiAgentSupervisor.getSnapshot();
+    const fwSnap = frameworkNetwork.verify(false);
+    const burnAiSnap = getBurnNoticeAiSnapshot();
+
+    const localConnectors: ConnectorResult[] = [
+      {
+        id: 'local-api',
+        name: 'Express API Server',
+        zone: 'local-build',
+        endpointLabel: 'localhost:3000/api/*',
+        protocol: 'HTTP / Same-Origin Guard',
+        status: 'online',
+        latencyMs: 1,
+        httpStatus: 200,
+        detail: `Uptime ${Math.floor(process.uptime() / 60)} min · headers & rate limiter active`,
+        checkedAt,
+      },
+      {
+        id: 'local-agent-mesh',
+        name: 'Multi-Agent ML & Raft Mesh',
+        zone: 'local-build',
+        endpointLabel: 'in-process / .apex-vault',
+        protocol: 'FIPA-ACL / CNP / Raft',
+        status: maSnap.state.mesh?.raft.quorumMet ? 'online' : 'degraded',
+        latencyMs: 1,
+        detail: `Gen ${maSnap.state.learning?.learningGeneration ?? 0} · Raft T${maSnap.state.mesh?.raft.term ?? 1} #${maSnap.state.mesh?.raft.commitIndex ?? 0}`,
+        checkedAt,
+      },
+      {
+        id: 'local-burn-notice-ai',
+        name: 'Burn Notice AI & Audit Ledger',
+        zone: 'local-build',
+        endpointLabel: '/api/burn-notice-ai/*',
+        protocol: 'SSE / SHA-256 Chain',
+        status: burnAiSnap.metrics.internal.chainValid ? 'online' : 'degraded',
+        latencyMs: 1,
+        detail: `${burnAiSnap.metrics.internal.activeNotices} active (${burnAiSnap.metrics.internal.criticalOpen} crit) · risk ${burnAiSnap.metrics.burnRiskScore}/100`,
+        checkedAt,
+      },
+      {
+        id: 'local-agency-burn',
+        name: 'All-Agency Burn Noticer (48 Desks)',
+        zone: 'local-build',
+        endpointLabel: '/api/agency-burn/*',
+        protocol: 'SSE / Local Desk Ledger',
+        status: burnAiSnap.metrics.agency.chainValid ? 'online' : 'degraded',
+        latencyMs: 1,
+        detail: `${burnAiSnap.metrics.agency.activeNotices} active · ${burnAiSnap.metrics.agency.blockedReceipts} blocked / ${burnAiSnap.metrics.agency.queuedReceipts} queued`,
+        checkedAt,
+      },
+      {
+        id: 'local-osi-engine',
+        name: '79-Protocol OSI Matrix',
+        zone: 'local-build',
+        endpointLabel: 'src/utils/networkProtocolsCore.ts',
+        protocol: 'OSI L1–L7 / AIMD',
+        status: NETWORK_PROTOCOLS.length >= 70 ? 'configured' : 'degraded',
+        latencyMs: 1,
+        detail: `${NETWORK_PROTOCOLS.length} protocols · ${maSnap.state.mesh?.osiAlignment.hardenedCoveragePct ?? 0}% hardened`,
+        checkedAt,
+      },
+      {
+        id: 'local-vault',
+        name: 'Encrypted Vault & SHA-256 Baseline',
+        zone: 'local-build',
+        endpointLabel: '.apex-vault/',
+        protocol: 'AES-256-GCM / SHA-256',
+        status: fwSnap.missingCount === 0 ? 'configured' : 'degraded',
+        latencyMs: 1,
+        detail: `${fwSnap.verifiedCount}/${fwSnap.totalFilesChecked} core files verified · ${vaultKeyResolution.ephemeral ? 'ephemeral key' : 'persistent key'}`,
+        checkedAt,
+      },
+    ];
+
+    return [...externalProbes, ...localConnectors];
+  }
+
+  app.get('/api/framework/connections', (_req, res) => {
+    res.json({
+      snapshot: lastConnectivitySnapshot,
+      allowlist: SAFE_PROBE_ALLOWLIST.map((p) => ({
+        id: p.id,
+        name: p.name,
+        endpointLabel: p.endpointLabel,
+        protocol: p.protocol,
+        zone: p.zone,
+      })),
+    });
+  });
+
+  async function executeConnectAndActivateMl() {
+    const preBurnSnap = getBurnNoticeAiSnapshot();
+    const connectors = await runLiveConnectivityProbes();
+    const features = deriveMlActivationFeatures(
+      connectors,
+      preBurnSnap.metrics.mlRiskFeatures.recommendedEpochs
+    );
+
+    // Trigger a live maintenance sweep and self-learning calibration pass driven by network + Burn Notice risk telemetry
+    multiAgentSupervisor.runSweep('manual');
+    const trained = multiAgentSupervisor.runLearningCycle(features.recommendedEpochs);
+    const framework = frameworkNetwork.verify(false);
+
+    const gen = trained.state.learning?.learningGeneration ?? 0;
+    const confPct = Math.round((trained.state.learning?.averageConfidence ?? 0) * 100);
+    const activationSummary = `ML activated (+${features.recommendedEpochs} epoch${features.recommendedEpochs === 1 ? '' : 's'} → Gen ${gen}, ${confPct}% confidence) using live reachability (${Math.round(features.reachabilityRatio * 100)}%), latency (${Math.round(features.normalizedLatencyScore * 100)}%), advisory feeds (${features.advisoryAvailable ? 'online' : 'offline'}), and Burn Notice risk (${preBurnSnap.metrics.burnRiskScore}/100).`;
+
+    lastConnectivitySnapshot = summarizeConnectivity(connectors, {
+      mlActivated: true,
+      mlActivationSummary: activationSummary,
+    });
+
+    const burnNoticeAi = getBurnNoticeAiSnapshot();
+
+    return {
+      connectivity: lastConnectivitySnapshot,
+      features,
+      framework,
+      multiAgent: trained,
+      burnNoticeAi,
+    };
+  }
+
+  app.post('/api/framework/connect-and-activate', async (_req, res) => {
+    const result = await executeConnectAndActivateMl();
+    res.json(result);
+  });
+
+  app.get('/api/burn-notice-ai/status', (_req, res) => {
+    res.json({
+      ...getBurnNoticeAiSnapshot(),
+      connectivity: lastConnectivitySnapshot,
+    });
+  });
+
+  app.post('/api/burn-notice-ai/analyze', async (req, res) => {
+    const body = req.body || {};
+    const rawQuestion = typeof body.question === 'string' ? body.question.trim() : '';
+    const question = rawQuestion ? rawQuestion.slice(0, 500) : null;
+    const shouldActivateMl = Boolean(body.activateMl);
+
+    let mlGeneration: number | undefined;
+    let mlConfidencePct: number | undefined;
+    let activatedResult: Awaited<ReturnType<typeof executeConnectAndActivateMl>> | null = null;
+
+    if (shouldActivateMl) {
+      activatedResult = await executeConnectAndActivateMl();
+      mlGeneration = activatedResult.multiAgent.state.learning?.learningGeneration ?? 0;
+      mlConfidencePct = Math.round((activatedResult.multiAgent.state.learning?.averageConfidence ?? 0) * 100);
+    } else {
+      const maSnap = multiAgentSupervisor.getSnapshot();
+      mlGeneration = maSnap.state.learning?.learningGeneration ?? 0;
+      mlConfidencePct = Math.round((maSnap.state.learning?.averageConfidence ?? 0) * 100);
+    }
+
+    const burnSnap = getBurnNoticeAiSnapshot();
+    const fallbackNarrative = buildBurnNoticeAiFallbackBriefing(
+      burnSnap.metrics,
+      lastConnectivitySnapshot,
+      question
+    );
+
+    let narrative = fallbackNarrative;
+    let source: 'gemini' | 'deterministic' = 'deterministic';
+
+    if (ai) {
+      try {
+        const prompt = buildBurnNoticeAiPrompt(
+          burnSnap.metrics,
+          lastConnectivitySnapshot,
+          multiAgentSupervisor.getAiContextSummary(),
+          question
+        );
+        let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+        const interaction = await Promise.race([
+          ai.interactions.create({
+            model: GEMINI_HELIUM_MODEL,
+            input: prompt,
+            store: false,
+          }),
+          new Promise<never>((_, reject) => {
+            timeoutHandle = setTimeout(
+              () => reject(new Error('Burn Notice AI triage timed out')),
+              6000
+            );
+          }),
+        ]).finally(() => {
+          if (timeoutHandle) clearTimeout(timeoutHandle);
+        });
+        const rawText =
+          typeof (interaction as any)?.output_text === 'string'
+            ? (interaction as any).output_text
+            : Array.isArray((interaction as any)?.outputs)
+            ? (interaction as any).outputs
+                .map((o: any) => (typeof o?.text === 'string' ? o.text : ''))
+                .join('\n')
+            : '';
+        if (rawText.trim()) {
+          narrative = rawText.trim();
+          source = 'gemini';
+        }
+      } catch {
+        narrative = fallbackNarrative;
+        source = 'deterministic';
+      }
+    }
+
+    const report: BurnNoticeAiReport = {
+      generatedAt: new Date().toISOString(),
+      source,
+      question,
+      narrative,
+      posture: burnSnap.metrics.posture,
+      burnRiskScore: burnSnap.metrics.burnRiskScore,
+      recommendedActions: burnSnap.metrics.recommendedActions,
+      mlActivated: shouldActivateMl,
+      mlGeneration,
+      mlConfidencePct,
+    };
+    lastBurnNoticeAiReport = report;
+
+    res.json({
+      burnNoticeAi: getBurnNoticeAiSnapshot(),
+      report,
+      connectivity: lastConnectivitySnapshot,
+      framework: activatedResult?.framework ?? null,
+    });
+  });
+
+  app.post('/api/burn-notice-ai/recommend-draft', async (req, res) => {
+    const rawSummary = typeof req.body?.summary === 'string' ? req.body.summary.trim() : '';
+    if (!rawSummary) {
+      return res.status(400).json({ error: 'Provide a short incident summary to draft a notice.' });
+    }
+    const summary = rawSummary.slice(0, 400);
+    const fallback = buildDeterministicDraftSuggestion(summary);
+
+    if (!ai) {
+      return res.json(fallback);
+    }
+
+    try {
+      let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+      const interaction = await Promise.race([
+        ai.interactions.create({
+          model: GEMINI_HELIUM_MODEL,
+          input: `Suggest a defensive local Burn Notice draft for this workspace incident summary. Never fabricate real government orders. Summary: ${summary}`,
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                suggestedTarget: { type: 'string' },
+                category: {
+                  type: 'string',
+                  enum: [
+                    'compromised-key',
+                    'revoked-channel',
+                    'rogue-endpoint',
+                    'credential-leak',
+                    'deprecated-source',
+                    'policy-violation',
+                  ],
+                },
+                severity: {
+                  type: 'string',
+                  enum: ['low', 'elevated', 'high', 'critical'],
+                },
+                remediation: { type: 'string' },
+              },
+              required: ['suggestedTarget', 'category', 'severity', 'remediation'],
+            },
+          },
+        }),
+        new Promise<never>((_, reject) => {
+          timeoutHandle = setTimeout(() => reject(new Error('Draft recommendation timed out')), 5000);
+        }),
+      ]).finally(() => {
+        if (timeoutHandle) clearTimeout(timeoutHandle);
+      });
+
+      const parsed = JSON.parse((interaction as any)?.output_text?.trim() || '{}');
+      if (parsed?.suggestedTarget && parsed?.category && parsed?.severity && parsed?.remediation) {
+        return res.json({
+          suggestedTarget: String(parsed.suggestedTarget).slice(0, 80),
+          category: parsed.category,
+          severity: parsed.severity,
+          remediation: String(parsed.remediation).slice(0, 300),
+          recommendedDeskIds: fallback.recommendedDeskIds,
+          source: 'gemini',
+        });
+      }
+      return res.json(fallback);
+    } catch {
+      return res.json(fallback);
+    }
+  });
+
+  app.post('/api/multi-agents/config', (req, res) => {
+    const body = req.body || {};
+    const updated = multiAgentSupervisor.updateConfig({
+      autoMaintenanceEnabled:
+        typeof body.autoMaintenanceEnabled === 'boolean'
+          ? body.autoMaintenanceEnabled
+          : undefined,
+      intervalSec:
+        typeof body.intervalSec === 'number' || typeof body.intervalSec === 'string'
+          ? Number(body.intervalSec)
+          : undefined,
+      agentId: typeof body.agentId === 'string' ? (body.agentId as any) : undefined,
+      enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+    });
+    res.json(updated);
+  });
+
+  app.post('/api/multi-agents/briefing', async (_req, res) => {
+    const snap = multiAgentSupervisor.getSnapshot();
+    const fallbackText = multiAgentSupervisor.buildFallbackBriefing();
+
+    if (!ai) {
+      const state = multiAgentSupervisor.saveBriefing(fallbackText, 'deterministic');
+      return res.json({ state, health: snap.health, source: 'deterministic' });
+    }
+
+    try {
+      const agentSummaryLines = snap.state.agents
+        .map((a) => `- ${a.name} (${a.status}, ${a.healthScore}/100): ${a.lastSummary}`)
+        .join('\n');
+      const prompt = [
+        'Write a crisp, factual 3-sentence executive maintenance briefing for the app owner based ONLY on these real live checks. Do not invent capabilities, external clearances, or unverified claims.',
+        `Overall health: ${snap.health.overallHealth}/100`,
+        `Total automated sweeps: ${snap.state.totalSweeps}`,
+        `Passed credentials: ${snap.state.certifications.cypherWorxPassed} CypherWorx (${snap.state.certifications.totalCeu} CEUs) and ${snap.state.certifications.edovoPassed} Edovo`,
+        `ML & network mesh context: ${multiAgentSupervisor.getAiContextSummary()}`,
+        'Agent status:',
+        agentSummaryLines,
+      ].join('\n');
+
+      let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+      const interaction = await Promise.race([
+        ai.interactions.create({
+          model: GEMINI_HELIUM_MODEL,
+          input: prompt,
+          store: false,
+        }),
+        new Promise<never>((_, reject) => {
+          timeoutHandle = setTimeout(() => reject(new Error('Briefing request timed out')), 6000);
+        }),
+      ]).finally(() => {
+        if (timeoutHandle) clearTimeout(timeoutHandle);
+      });
+      const rawText =
+        typeof (interaction as any)?.output_text === 'string'
+          ? (interaction as any).output_text
+          : Array.isArray((interaction as any)?.outputs)
+          ? (interaction as any).outputs
+              .map((o: any) => (typeof o?.text === 'string' ? o.text : ''))
+              .join('\n')
+          : '';
+      const finalText = rawText.trim() || fallbackText;
+      const source = rawText.trim() ? 'gemini' : 'deterministic';
+      const state = multiAgentSupervisor.saveBriefing(finalText, source);
+      return res.json({ state, health: snap.health, source });
+    } catch {
+      const state = multiAgentSupervisor.saveBriefing(fallbackText, 'deterministic');
+      return res.json({ state, health: snap.health, source: 'deterministic' });
+    }
+  });
+
   // Ensure PWA manifest and service worker always serve with proper MIME & freshness headers
   app.get('/manifest.webmanifest', (_req, res, next) => {
     const manifestPath = path.resolve(__dirname, process.env.NODE_ENV === 'production' ? 'dist' : 'public', 'manifest.webmanifest');
@@ -5155,6 +5851,13 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
     metaCoreEngine.ensureBootCombined();
   } catch (err) {
     console.warn('Meta Core Engine Build One boot combine warning:', err);
+  }
+
+  // Start autonomous multi-agent caretaker background loop
+  try {
+    multiAgentSupervisor.startBackgroundLoop();
+  } catch (err) {
+    console.warn('Multi-agent supervisor boot warning:', err);
   }
 
   app.listen(PORT, '0.0.0.0', () => {

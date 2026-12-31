@@ -1,0 +1,555 @@
+export type FrameworkLayerId =
+  | 'presentation'
+  | 'gateway'
+  | 'security'
+  | 'intelligence'
+  | 'orchestration'
+  | 'networking'
+  | 'monitoring'
+  | 'storage';
+
+export type NodeZone = 'client' | 'edge' | 'server' | 'ai-mesh' | 'data';
+
+export interface FrameworkBootStage {
+  order: number;
+  id: string;
+  name: string;
+  layer: FrameworkLayerId;
+  nodeId: string;
+  responsibility: string;
+  critical: boolean;
+}
+
+export interface IntegrityTargetSpec {
+  id: string;
+  label: string;
+  relativePath: string;
+  layer: FrameworkLayerId;
+}
+
+export interface IntegrityCheckResult {
+  id: string;
+  label: string;
+  relativePath: string;
+  layer: FrameworkLayerId;
+  exists: boolean;
+  bytes: number;
+  sha256Short: string;
+  status: 'verified' | 'changed' | 'missing';
+  readLatencyMs: number;
+}
+
+export interface BuildNetworkNode {
+  id: string;
+  name: string;
+  shortName: string;
+  layer: FrameworkLayerId;
+  zone: NodeZone;
+  role: string;
+  protocols: string[];
+  linkedTab?:
+    | 'multi-agents'
+    | 'network-protocols'
+    | 'live-camera'
+    | 'laview'
+    | 'threat-matrix'
+    | 'ein-compliance'
+    | 'gemini-super-intel'
+    | 'vault'
+    | 'firmware'
+    | 'burn-notice'
+    | 'agency-burn-noticer';
+}
+
+export interface BuildNetworkLink {
+  id: string;
+  from: string;
+  to: string;
+  protocol: string;
+  osiLayer: string;
+  encryption: string;
+  authBoundary: string;
+  purpose: string;
+}
+
+export interface FrameworkSnapshot {
+  manifestVersion: string;
+  generatedAt: string;
+  integrityBaselineLocked: boolean;
+  driftCount: number;
+  missingCount: number;
+  verifiedCount: number;
+  totalFilesChecked: number;
+  readinessScore: number;
+  bootStages: Array<FrameworkBootStage & { status: 'ready' | 'degraded' }>;
+  integrityChecks: IntegrityCheckResult[];
+  nodes: BuildNetworkNode[];
+  links: BuildNetworkLink[];
+  summary: {
+    layerCount: number;
+    nodeCount: number;
+    linkCount: number;
+    criticalStagesReady: number;
+    totalCriticalStages: number;
+    nodeUptimeSec: number;
+    geminiConfigured: boolean;
+    persistentVaultKey: boolean;
+  };
+}
+
+export const INTEGRITY_TARGETS: readonly IntegrityTargetSpec[] = [
+  { id: 'pkg', label: 'Package Manifest', relativePath: 'package.json', layer: 'gateway' },
+  { id: 'server', label: 'Express API Server', relativePath: 'server.ts', layer: 'gateway' },
+  { id: 'hardening', label: 'HTTP & Origin Hardening', relativePath: 'src/utils/serverHardening.ts', layer: 'security' },
+  { id: 'rules', label: 'Firestore Security Rules', relativePath: 'firestore.rules', layer: 'security' },
+  { id: 'ma-core', label: 'Multi-Agent Supervisor Core', relativePath: 'src/utils/multiAgentCore.ts', layer: 'orchestration' },
+  { id: 'ma-ml', label: 'ML & Mesh Protocol Engine', relativePath: 'src/utils/multiAgentLearning.ts', layer: 'intelligence' },
+  { id: 'net-osi', label: '79-Protocol OSI Matrix', relativePath: 'src/utils/networkProtocolsCore.ts', layer: 'networking' },
+  { id: 'camera', label: 'Camera Feed Engine', relativePath: 'src/utils/cameraFeedEngine.ts', layer: 'monitoring' },
+  { id: 'burn-ai', label: 'Burn Notice & Agency AI Core', relativePath: 'src/utils/burnNoticeAiCore.ts', layer: 'intelligence' },
+  { id: 'certs', label: 'Certification & EIN Store', relativePath: 'src/data/userDocuments.ts', layer: 'storage' },
+];
+
+export const BUILD_NETWORK_NODES: readonly BuildNetworkNode[] = [
+  {
+    id: 'spa-pwa',
+    name: 'React SPA & PWA Shell',
+    shortName: 'SPA / PWA',
+    layer: 'presentation',
+    zone: 'client',
+    role: 'Serves Vite React interface, service worker caching, and responsive dark-slate dashboards',
+    protocols: ['HTTPS/TLS 1.3', 'HTTP/2', 'Service Worker'],
+    linkedTab: 'firmware',
+  },
+  {
+    id: 'api-gateway',
+    name: 'Hardened Express API Gateway',
+    shortName: 'API Gateway',
+    layer: 'gateway',
+    zone: 'edge',
+    role: 'Enforces iframe-safe security headers, rate limiting, same-origin checks, and JSON sanitization',
+    protocols: ['HTTP/1.1–2', 'Same-Origin Guard', 'CSP / HSTS'],
+    linkedTab: 'threat-matrix',
+  },
+  {
+    id: 'security-shield',
+    name: 'Security & Hardening Layer',
+    shortName: 'Hardening',
+    layer: 'security',
+    zone: 'server',
+    role: 'Validates inputs, blocks cross-origin mutations, strips prototype keys, and tracks audit logs',
+    protocols: ['HMAC / AES-256-GCM', 'Sliding-Window RL', 'Firestore Rules'],
+    linkedTab: 'threat-matrix',
+  },
+  {
+    id: 'gemini-proxy',
+    name: 'Gemini AI Service Proxy',
+    shortName: 'Gemini AI',
+    layer: 'intelligence',
+    zone: 'server',
+    role: 'Keeps GEMINI_API_KEY server-side, routes Interactions API calls, and injects live mesh context',
+    protocols: ['TLS 1.3', 'JSON-RPC / MCP', 'Timeout Guard'],
+    linkedTab: 'gemini-super-intel',
+  },
+  {
+    id: 'multi-agent-mesh',
+    name: 'Multi-Agent ML & Raft Mesh',
+    shortName: 'Agent Mesh',
+    layer: 'orchestration',
+    zone: 'ai-mesh',
+    role: 'Coordinates 7 autonomous agents with Welford/EWMA anomaly detection, UCB1 bandit learning, and Raft',
+    protocols: ['FIPA-ACL', 'Contract Net', 'A2A', 'Raft', 'SWIM Gossip', 'Vector Clocks'],
+    linkedTab: 'multi-agents',
+  },
+  {
+    id: 'osi-policy-core',
+    name: '79-Protocol OSI Policy Engine',
+    shortName: 'OSI Engine',
+    layer: 'networking',
+    zone: 'server',
+    role: 'Classifies Layer 1–7 protocols, enforces hardened presets, and flags legacy plaintext risks',
+    protocols: ['OSI L1–L7', 'TCP AIMD', 'mTLS 1.3', 'MQTT v5'],
+    linkedTab: 'network-protocols',
+  },
+  {
+    id: 'camera-safety',
+    name: 'Local Camera & Safety AI',
+    shortName: 'Camera AI',
+    layer: 'monitoring',
+    zone: 'client',
+    role: 'Runs local WebRTC/mock camera feed viewer with bounding boxes and LaView AI security scoring',
+    protocols: ['WebRTC Local', 'DTLS / SRTP'],
+    linkedTab: 'live-camera',
+  },
+  {
+    id: 'local-vault',
+    name: 'Encrypted Local Vault & State',
+    shortName: 'Local Vault',
+    layer: 'storage',
+    zone: 'data',
+    role: 'Stores encrypted build snapshots (.enc.json) and supervisor ML/mesh state under .apex-vault',
+    protocols: ['AES-256-GCM', 'Local FS', 'SHA-256 Digest'],
+    linkedTab: 'vault',
+  },
+  {
+    id: 'cert-store',
+    name: 'Certification & EIN Data Core',
+    shortName: 'Cert Store',
+    layer: 'storage',
+    zone: 'data',
+    role: 'Binds 77 passed CypherWorx courses (6.11 CEUs), 9 Edovo certs, and EIN 43-3387304',
+    protocols: ['Static Typed Module', 'Read-Only Binding'],
+    linkedTab: 'ein-compliance',
+  },
+  {
+    id: 'burn-notice-ai',
+    name: 'Burn Notice & All-Agency AI',
+    shortName: 'Burn AI',
+    layer: 'intelligence',
+    zone: 'ai-mesh',
+    role: 'Unifies internal Burn Notices, 48 local agency desks, CISA/NVD advisory probes, Gemini triage, and ML risk weights',
+    protocols: ['SSE Live Stream', 'SHA-256 Chain', 'HTTPS Advisory'],
+    linkedTab: 'burn-notice',
+  },
+];
+
+export const BUILD_NETWORK_LINKS: readonly BuildNetworkLink[] = [
+  {
+    id: 'l-spa-gw',
+    from: 'spa-pwa',
+    to: 'api-gateway',
+    protocol: 'HTTPS / JSON REST',
+    osiLayer: 'L7 Application',
+    encryption: 'TLS 1.3',
+    authBoundary: 'Same-Origin Header',
+    purpose: 'Sends UI commands, sweeps, training triggers, and briefings to the Express backend',
+  },
+  {
+    id: 'l-gw-sec',
+    from: 'api-gateway',
+    to: 'security-shield',
+    protocol: 'Middleware Pipeline',
+    osiLayer: 'L7 / L6',
+    encryption: 'In-Process',
+    authBoundary: 'Origin + Rate Limit',
+    purpose: 'Sanitizes payloads, applies iframe-safe headers, and blocks malformed or abusive traffic',
+  },
+  {
+    id: 'l-gw-ai',
+    from: 'api-gateway',
+    to: 'gemini-proxy',
+    protocol: 'HTTP/2 Proxy',
+    osiLayer: 'L7 Application',
+    encryption: 'TLS 1.3',
+    authBoundary: 'Server Env Key Only',
+    purpose: 'Dispatches ML advisor, reasoning, and executive briefing prompts without exposing API keys',
+  },
+  {
+    id: 'l-gw-mesh',
+    from: 'api-gateway',
+    to: 'multi-agent-mesh',
+    protocol: 'MCP / JSON-RPC',
+    osiLayer: 'L7 Application',
+    encryption: 'In-Process',
+    authBoundary: 'Validated Schema',
+    purpose: 'Exposes status, sweep, learning cycle, feedback, and protocol inspection endpoints',
+  },
+  {
+    id: 'l-mesh-ai',
+    from: 'multi-agent-mesh',
+    to: 'gemini-proxy',
+    protocol: 'A2A Context Feed',
+    osiLayer: 'L7 Application',
+    encryption: 'TLS 1.3',
+    authBoundary: 'Read-Only Summary',
+    purpose: 'Injects live ML generation, bandit strategies, Raft term, and AIMD cwnd into Gemini prompts',
+  },
+  {
+    id: 'l-mesh-osi',
+    from: 'multi-agent-mesh',
+    to: 'osi-policy-core',
+    protocol: 'FIPA-ACL / Contract Net',
+    osiLayer: 'L7 / L5',
+    encryption: 'Signed Envelope',
+    authBoundary: 'Policy Read-Only',
+    purpose: 'Aligns multi-agent mesh coverage against the 79-protocol OSI catalog and hardened presets',
+  },
+  {
+    id: 'l-mesh-sec',
+    from: 'multi-agent-mesh',
+    to: 'security-shield',
+    protocol: 'SWIM Gossip / OTel',
+    osiLayer: 'L7 / L4',
+    encryption: 'AEAD Model',
+    authBoundary: 'Health Probe Only',
+    purpose: 'Audits headers, rate limiter, vault key persistence, and Firestore rules presence',
+  },
+  {
+    id: 'l-mesh-vault',
+    from: 'multi-agent-mesh',
+    to: 'local-vault',
+    protocol: 'AES-256-GCM File I/O',
+    osiLayer: 'L6 / Storage',
+    encryption: 'AES-256-GCM',
+    authBoundary: 'Path Containment',
+    purpose: 'Persists multi-agent ML state, sweep history, and Raft commit index locally',
+  },
+  {
+    id: 'l-mesh-certs',
+    from: 'multi-agent-mesh',
+    to: 'cert-store',
+    protocol: 'Typed Import',
+    osiLayer: 'L7 Data Binding',
+    encryption: 'Integrity Hashed',
+    authBoundary: 'Read-Only',
+    purpose: 'Verifies live CypherWorx, Edovo, and EIN compliance counts on every sweep',
+  },
+  {
+    id: 'l-spa-cam',
+    from: 'spa-pwa',
+    to: 'camera-safety',
+    protocol: 'WebRTC Local / Mock',
+    osiLayer: 'L7 / L4',
+    encryption: 'DTLS / SRTP',
+    authBoundary: 'Browser Permission',
+    purpose: 'Streams local camera or mock feeds with client-side AI bounding boxes and scoring',
+  },
+  {
+    id: 'l-mesh-cam',
+    from: 'multi-agent-mesh',
+    to: 'camera-safety',
+    protocol: 'MQTT v5 Health Topic',
+    osiLayer: 'L7 Application',
+    encryption: 'TLS 1.3 Model',
+    authBoundary: 'Module Readiness',
+    purpose: 'Monitors presence and readiness of the local camera safety AI modules',
+  },
+  {
+    id: 'l-gw-vault',
+    from: 'api-gateway',
+    to: 'local-vault',
+    protocol: 'Vault Write / Verify',
+    osiLayer: 'L6 / Storage',
+    encryption: 'AES-256-GCM',
+    authBoundary: 'Same-Origin + Key',
+    purpose: 'Creates and validates encrypted build backup archives inside .apex-vault',
+  },
+  {
+    id: 'l-osi-sec',
+    from: 'osi-policy-core',
+    to: 'security-shield',
+    protocol: 'TCP AIMD / mTLS Policy',
+    osiLayer: 'L4 Transport',
+    encryption: 'mTLS 1.3 Model',
+    authBoundary: 'Hardened Preset',
+    purpose: 'Feeds legacy/plaintext protocol risk flags back into the build security posture',
+  },
+  {
+    id: 'l-gw-burnai',
+    from: 'api-gateway',
+    to: 'burn-notice-ai',
+    protocol: 'SSE + REST Triage',
+    osiLayer: 'L7 Application',
+    encryption: 'TLS 1.3',
+    authBoundary: 'Validated Schema',
+    purpose: 'Serves unified Burn Notice & All-Agency AI status, triage, and draft recommendations',
+  },
+  {
+    id: 'l-burnai-mesh',
+    from: 'burn-notice-ai',
+    to: 'multi-agent-mesh',
+    protocol: 'Risk Feature Vector',
+    osiLayer: 'L7 Orchestration',
+    encryption: 'In-Process',
+    authBoundary: 'Bounded Metrics',
+    purpose: 'Feeds live burn-notice risk, blocked receipts, and chain validity into ML epoch calibration',
+  },
+  {
+    id: 'l-burnai-gemini',
+    from: 'burn-notice-ai',
+    to: 'gemini-proxy',
+    protocol: 'Grounded AI Prompt',
+    osiLayer: 'L7 Application',
+    encryption: 'TLS 1.3',
+    authBoundary: 'Server Env Key Only',
+    purpose: 'Routes defensive burn-notice triage and drafting requests through server-side Gemini AI',
+  },
+  {
+    id: 'l-burnai-vault',
+    from: 'burn-notice-ai',
+    to: 'local-vault',
+    protocol: 'SHA-256 Chain Read',
+    osiLayer: 'L6 / Storage',
+    encryption: 'Local FS',
+    authBoundary: 'Path Containment',
+    purpose: 'Audits both hash-chained burn-notice ledgers persisted under .apex-vault',
+  },
+];
+
+export const FRAMEWORK_BOOT_STAGES: readonly FrameworkBootStage[] = [
+  {
+    order: 1,
+    id: 'boot-certs',
+    name: 'Credential & Data Core Load',
+    layer: 'storage',
+    nodeId: 'cert-store',
+    responsibility: 'Loads typed CypherWorx, Edovo, and EIN 43-3387304 records',
+    critical: true,
+  },
+  {
+    order: 2,
+    id: 'boot-security',
+    name: 'Security & Hardening Init',
+    layer: 'security',
+    nodeId: 'security-shield',
+    responsibility: 'Binds headers, rate limiter, origin guard, and JSON key sanitizer',
+    critical: true,
+  },
+  {
+    order: 3,
+    id: 'boot-osi',
+    name: 'OSI Protocol Catalog Mount',
+    layer: 'networking',
+    nodeId: 'osi-policy-core',
+    responsibility: 'Indexes 79 OSI L1–L7 protocols and hardened policy defaults',
+    critical: true,
+  },
+  {
+    order: 4,
+    id: 'boot-vault',
+    name: 'Local Vault & Key Hygiene',
+    layer: 'storage',
+    nodeId: 'local-vault',
+    responsibility: 'Resolves encryption key source and prepares .apex-vault directory',
+    critical: true,
+  },
+  {
+    order: 5,
+    id: 'boot-mesh',
+    name: 'Multi-Agent ML & Raft Boot',
+    layer: 'orchestration',
+    nodeId: 'multi-agent-mesh',
+    responsibility: 'Runs boot sweep, initializes UCB1 bandit/EWMA baselines, elects Raft leader',
+    critical: true,
+  },
+  {
+    order: 6,
+    id: 'boot-ai',
+    name: 'Gemini AI Service Proxy',
+    layer: 'intelligence',
+    nodeId: 'gemini-proxy',
+    responsibility: 'Checks GEMINI_API_KEY availability and binds live mesh context summary',
+    critical: false,
+  },
+  {
+    order: 7,
+    id: 'boot-gateway',
+    name: 'Express API & Vite Shell',
+    layer: 'gateway',
+    nodeId: 'api-gateway',
+    responsibility: 'Starts HTTP listener on port 3000 with SPA shell and PWA manifest routes',
+    critical: true,
+  },
+  {
+    order: 8,
+    id: 'boot-camera',
+    name: 'Local Camera Safety AI',
+    layer: 'monitoring',
+    nodeId: 'camera-safety',
+    responsibility: 'Readies browser-side WebRTC/mock feeds and LaView AI model interface',
+    critical: false,
+  },
+  {
+    order: 9,
+    id: 'boot-burn-ai',
+    name: 'Burn Notice & All-Agency AI',
+    layer: 'intelligence',
+    nodeId: 'burn-notice-ai',
+    responsibility: 'Binds both SHA-256 burn-notice ledgers, advisory probes, Gemini triage, and ML risk signals',
+    critical: true,
+  },
+];
+
+export function getLinksForNode(
+  nodeId: string,
+  links: readonly BuildNetworkLink[] = BUILD_NETWORK_LINKS
+): { inbound: BuildNetworkLink[]; outbound: BuildNetworkLink[] } {
+  return {
+    inbound: links.filter((l) => l.to === nodeId),
+    outbound: links.filter((l) => l.from === nodeId),
+  };
+}
+
+export function evaluateFrameworkReadiness(options: {
+  integrityChecks: IntegrityCheckResult[];
+  geminiConfigured: boolean;
+  persistentVaultKey: boolean;
+  nodeUptimeSec: number;
+  baselineLocked?: boolean;
+  nowIso?: string;
+}): FrameworkSnapshot {
+  const {
+    integrityChecks,
+    geminiConfigured,
+    persistentVaultKey,
+    nodeUptimeSec,
+    baselineLocked = true,
+    nowIso = new Date().toISOString(),
+  } = options;
+
+  const missingCount = integrityChecks.filter((c) => c.status === 'missing').length;
+  const driftCount = integrityChecks.filter((c) => c.status === 'changed').length;
+  const verifiedCount = integrityChecks.filter((c) => c.status === 'verified').length;
+
+  const checksByLayer = new Map<FrameworkLayerId, IntegrityCheckResult[]>();
+  for (const check of integrityChecks) {
+    const arr = checksByLayer.get(check.layer) ?? [];
+    arr.push(check);
+    checksByLayer.set(check.layer, arr);
+  }
+
+  const bootStages = FRAMEWORK_BOOT_STAGES.map((stage) => {
+    const layerChecks = checksByLayer.get(stage.layer) ?? [];
+    const hasMissing = layerChecks.some((c) => c.status === 'missing');
+    const aiDegraded = stage.id === 'boot-ai' && !geminiConfigured;
+    const status: 'ready' | 'degraded' = hasMissing || aiDegraded ? 'degraded' : 'ready';
+    return { ...stage, status };
+  });
+
+  const criticalStages = bootStages.filter((s) => s.critical);
+  const criticalStagesReady = criticalStages.filter((s) => s.status === 'ready').length;
+
+  let score = 100;
+  score -= missingCount * 15;
+  score -= driftCount * 6;
+  if (!geminiConfigured) score -= 5;
+  if (!persistentVaultKey) score -= 5;
+  const readinessScore = Math.max(0, Math.min(100, score));
+
+  const distinctLayers = new Set(BUILD_NETWORK_NODES.map((n) => n.layer));
+
+  return {
+    manifestVersion: '1.0.0',
+    generatedAt: nowIso,
+    integrityBaselineLocked: baselineLocked,
+    driftCount,
+    missingCount,
+    verifiedCount,
+    totalFilesChecked: integrityChecks.length,
+    readinessScore,
+    bootStages,
+    integrityChecks,
+    nodes: [...BUILD_NETWORK_NODES],
+    links: [...BUILD_NETWORK_LINKS],
+    summary: {
+      layerCount: distinctLayers.size,
+      nodeCount: BUILD_NETWORK_NODES.length,
+      linkCount: BUILD_NETWORK_LINKS.length,
+      criticalStagesReady,
+      totalCriticalStages: criticalStages.length,
+      nodeUptimeSec: Math.max(0, Math.floor(nodeUptimeSec)),
+      geminiConfigured,
+      persistentVaultKey,
+    },
+  };
+}

@@ -19,7 +19,7 @@ import {
   type VpnHopLogEntry,
   type VpnTunnelState,
 } from '../utils/fortressVpn';
-import { Sparkles, Send, ShieldCheck, Shield, ShieldAlert, Satellite, Mic, UserCheck, Cpu, Zap, Terminal, Award, FileText, CheckCircle2, RefreshCw, Flame, Lock, Unlock, Globe, Layers, Activity, Phone, Radio, Code, Server, Gauge, Sliders, Volume2, Radar, MessageSquareLock, KeyRound, Clock, PowerOff, Link2, Tv, Coins, BrainCircuit, Camera, Building2, GitBranch, Boxes } from 'lucide-react';
+import { Sparkles, Send, ShieldCheck, Shield, ShieldAlert, Satellite, Mic, UserCheck, Cpu, Zap, Terminal, Award, FileText, CheckCircle2, RefreshCw, Flame, Lock, Unlock, Globe, Layers, Activity, Phone, Radio, Code, Server, Gauge, Sliders, Volume2, Radar, MessageSquareLock, KeyRound, Clock, PowerOff, Link2, Tv, Coins, BrainCircuit, Camera, Building2, GitBranch, Boxes, Video, Network, Bot } from 'lucide-react';
 import { NeuralNetworkSim } from './NeuralNetworkSim';
 import { MachineLearningStudio } from './MachineLearningStudio';
 import { SecureCommsHub } from './SecureCommsHub';
@@ -72,6 +72,10 @@ import { GitHubBuildFeedHub } from './GitHubBuildFeedHub';
 import { NeuralGovComHub } from './NeuralGovComHub';
 import { TacticalGridHub } from './TacticalGridHub';
 import { LaViewLoginHub } from './LaViewLoginHub';
+import { LiveCameraFeedHub } from './LiveCameraFeedHub';
+import { NetworkProtocolsHub } from './NetworkProtocolsHub';
+import { MultiAgentSupervisorHub } from './MultiAgentSupervisorHub';
+import { FrameworkNetworkHub } from './FrameworkNetworkHub';
 import { GeminiSuperIntelHub } from './GeminiSuperIntelHub';
 import { HyperMlCoreHub } from './HyperMlCoreHub';
 import { MetaCoreEngineBuildOneHub } from './MetaCoreEngineBuildOneHub';
@@ -108,11 +112,13 @@ import {
 } from '../utils/chainLinkCore';
 
 export const ApexHyperAIHub: React.FC = () => {
-  type ApexTab = 'threat-matrix' | 'meta-core-build-one' | 'hyper-ml-core' | 'aladdin-ml-core' | 'gemini-super-intel' | 'laview' | 'tactical-grid' | 'burn-notice' | 'agency-burn-noticer' | 'github-build-feed' | 'neural-gov-com' | 'crypto-mining' | 'gov-tracker' | 'gemini-helium' | 'ein-compliance' | 'chain-link' | 'unified-ai' | 'gov-comms' | 'hydra-fusion' | 'ml-studio' | 'master-override' | 'rf-transponder' | 'certified-line' | 'vpn-rotator' | 'signal-protocol' | 'quantum-rotation-matrix' | 'tactical-radar' | 'social-shield' | 'voice-override' | 'voice-commands' | 'youtube' | 'override-logs' | 'command' | 'evolution' | 'vault' | 'terminal' | 'neural-sim' | 'comms' | 'agent' | 'firmware' | 'weights' | 'qumulo' | 'diagnostics' | 'sandbox' | 'subroutines' | 'network-ingest' | 'python-cs-evolve' | 'multiverse-terminal' | 'cyber-security' | 'satellite-uplink' | 'neon-omega' | 'ultimate-superpower' | 'global-supremacy' | 'omega-comms' | 'neon-omega-prime-supreme' | 'device-intercept' | 'facial-voice-match' | 'neon-omega-command-terminal' | 'neon-omniverse-prime-supreme';
+  type ApexTab = 'multi-agents' | 'framework-network' | 'threat-matrix' | 'meta-core-build-one' | 'hyper-ml-core' | 'aladdin-ml-core' | 'gemini-super-intel' | 'laview' | 'live-camera' | 'network-protocols' | 'tactical-grid' | 'burn-notice' | 'agency-burn-noticer' | 'github-build-feed' | 'neural-gov-com' | 'crypto-mining' | 'gov-tracker' | 'gemini-helium' | 'ein-compliance' | 'chain-link' | 'unified-ai' | 'gov-comms' | 'hydra-fusion' | 'ml-studio' | 'master-override' | 'rf-transponder' | 'certified-line' | 'vpn-rotator' | 'signal-protocol' | 'quantum-rotation-matrix' | 'tactical-radar' | 'social-shield' | 'voice-override' | 'voice-commands' | 'youtube' | 'override-logs' | 'command' | 'evolution' | 'vault' | 'terminal' | 'neural-sim' | 'comms' | 'agent' | 'firmware' | 'weights' | 'qumulo' | 'diagnostics' | 'sandbox' | 'subroutines' | 'network-ingest' | 'python-cs-evolve' | 'multiverse-terminal' | 'cyber-security' | 'satellite-uplink' | 'neon-omega' | 'ultimate-superpower' | 'global-supremacy' | 'omega-comms' | 'neon-omega-prime-supreme' | 'device-intercept' | 'facial-voice-match' | 'neon-omega-command-terminal' | 'neon-omniverse-prime-supreme';
   const [activeTab, setActiveTab] = useState<ApexTab>(() => {
     if (typeof window !== 'undefined') {
       const paramTab = new URLSearchParams(window.location.search).get('tab');
       if (
+        paramTab === 'multi-agents' ||
+        paramTab === 'framework-network' ||
         paramTab === 'threat-matrix' ||
         paramTab === 'meta-core-build-one' ||
         paramTab === 'neon-omniverse-prime-supreme' ||
@@ -120,6 +126,8 @@ export const ApexHyperAIHub: React.FC = () => {
         paramTab === 'aladdin-ml-core' ||
         paramTab === 'gemini-super-intel' ||
         paramTab === 'laview' ||
+        paramTab === 'live-camera' ||
+        paramTab === 'network-protocols' ||
         paramTab === 'tactical-grid' ||
         paramTab === 'burn-notice' ||
         paramTab === 'agency-burn-noticer' ||
@@ -814,6 +822,38 @@ export const ApexHyperAIHub: React.FC = () => {
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab('live-camera')}
+              className="px-5 py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-sky-300 font-bold text-sm shadow-xl flex items-center space-x-2.5 transition-all cursor-pointer border border-sky-500/50"
+            >
+              <Video className="w-5 h-5 text-sky-400" />
+              <span>Live Camera AI Feed</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('multi-agents')}
+              className="px-5 py-3.5 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-sm shadow-xl flex items-center space-x-2.5 transition-all cursor-pointer border border-sky-400/60"
+            >
+              <Bot className="w-5 h-5 text-white" />
+              <span>Multi-Agent Supervisor</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('framework-network')}
+              className="px-5 py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-cyan-200 font-bold text-sm shadow-xl flex items-center space-x-2.5 transition-all cursor-pointer border border-cyan-500/50"
+            >
+              <Cpu className="w-5 h-5 text-cyan-400" />
+              <span>Framework & Network</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('network-protocols')}
+              className="px-5 py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-emerald-300 font-bold text-sm shadow-xl flex items-center space-x-2.5 transition-all cursor-pointer border border-emerald-500/50"
+            >
+              <Network className="w-5 h-5 text-emerald-400" />
+              <span>Network Protocols Hub</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('gemini-super-intel')}
               className="px-5 py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm shadow-xl flex items-center space-x-2.5 transition-all cursor-pointer border border-indigo-400/60"
             >
@@ -903,6 +943,34 @@ export const ApexHyperAIHub: React.FC = () => {
 
       {/* Navigation Sub-Tabs */}
       <div className="flex items-center space-x-2 overflow-x-auto pb-2 scrollbar-none">
+        <button
+          type="button"
+          data-testid="tab-multi-agents"
+          onClick={() => setActiveTab('multi-agents')}
+          className={`flex items-center space-x-2 px-5 py-3 rounded-2xl font-bold text-sm transition-all whitespace-nowrap cursor-pointer ${
+            activeTab === 'multi-agents'
+              ? 'bg-sky-600 text-white shadow-lg shadow-sky-600/30'
+              : 'bg-white text-slate-700 hover:bg-slate-50 border border-slate-200'
+          }`}
+        >
+          <Bot className={`w-4 h-4 ${activeTab === 'multi-agents' ? 'text-white' : 'text-sky-600'}`} />
+          <span>Multi-Agent Supervisor</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="tab-framework-network"
+          onClick={() => setActiveTab('framework-network')}
+          className={`flex items-center space-x-2 px-5 py-3 rounded-2xl font-bold text-sm transition-all whitespace-nowrap cursor-pointer ${
+            activeTab === 'framework-network'
+              ? 'bg-slate-900 text-white shadow-lg shadow-slate-900/30'
+              : 'bg-white text-slate-700 hover:bg-slate-50 border border-slate-200'
+          }`}
+        >
+          <Cpu className={`w-4 h-4 ${activeTab === 'framework-network' ? 'text-cyan-400' : 'text-slate-600'}`} />
+          <span>Framework & Network</span>
+        </button>
+
         <button
           type="button"
           onClick={() => setActiveTab('threat-matrix')}
@@ -1032,6 +1100,34 @@ export const ApexHyperAIHub: React.FC = () => {
         >
           <Camera className={`w-4 h-4 ${activeTab === 'laview' ? 'text-white' : 'text-sky-600'}`} />
           <span>LaView Camera AI &amp; Login</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="tab-live-camera"
+          onClick={() => setActiveTab('live-camera')}
+          className={`flex items-center space-x-2 px-5 py-3 rounded-2xl font-bold text-sm transition-all whitespace-nowrap cursor-pointer ${
+            activeTab === 'live-camera'
+              ? 'bg-sky-600 text-white shadow-lg shadow-sky-600/30'
+              : 'bg-white text-slate-700 hover:bg-slate-50 border border-slate-200'
+          }`}
+        >
+          <Video className={`w-4 h-4 ${activeTab === 'live-camera' ? 'text-white' : 'text-sky-600'}`} />
+          <span>Live Camera Feed</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="tab-network-protocols"
+          onClick={() => setActiveTab('network-protocols')}
+          className={`flex items-center space-x-2 px-5 py-3 rounded-2xl font-bold text-sm transition-all whitespace-nowrap cursor-pointer ${
+            activeTab === 'network-protocols'
+              ? 'bg-sky-600 text-white shadow-lg shadow-sky-600/30'
+              : 'bg-white text-slate-700 hover:bg-slate-50 border border-slate-200'
+          }`}
+        >
+          <Network className={`w-4 h-4 ${activeTab === 'network-protocols' ? 'text-white' : 'text-sky-600'}`} />
+          <span>Network Protocols</span>
         </button>
 
         <button
@@ -1707,6 +1803,18 @@ export const ApexHyperAIHub: React.FC = () => {
       {activeTab === 'youtube' && <YouTubeHub />}
       {activeTab === 'laview' && (
         <LaViewLoginHub onNavigateTab={(tabId) => setActiveTab(tabId)} />
+      )}
+      {activeTab === 'live-camera' && (
+        <LiveCameraFeedHub onNavigateTab={(tabId) => setActiveTab(tabId)} />
+      )}
+      {activeTab === 'network-protocols' && (
+        <NetworkProtocolsHub onNavigateTab={(tabId) => setActiveTab(tabId)} />
+      )}
+      {activeTab === 'multi-agents' && (
+        <MultiAgentSupervisorHub onNavigateTab={(tabId) => setActiveTab(tabId)} />
+      )}
+      {activeTab === 'framework-network' && (
+        <FrameworkNetworkHub onNavigateTab={(tabId) => setActiveTab(tabId)} />
       )}
       {activeTab === 'override-logs' && <CallOverrideLogViewer />}
       {activeTab === 'neon-omega-command-terminal' && <NeonOmegaCommandTerminal />}

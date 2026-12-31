@@ -15,6 +15,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Trash2,
+  Video,
 } from 'lucide-react';
 import {
   LAVIEW_DEVICE_TYPES,
@@ -45,7 +46,7 @@ import {
 import { LaViewSecurityAiPanel } from './LaViewSecurityAiPanel';
 
 interface LaViewLoginHubProps {
-  onNavigateTab?: (tabId: 'neon-omniverse-prime-supreme' | 'aladdin-ml-core' | 'hydra-fusion') => void;
+  onNavigateTab?: (tabId: 'live-camera' | 'neon-omniverse-prime-supreme' | 'aladdin-ml-core' | 'hydra-fusion') => void;
 }
 
 export const LaViewLoginHub: React.FC<LaViewLoginHubProps> = ({ onNavigateTab }) => {
@@ -467,6 +468,17 @@ export const LaViewLoginHub: React.FC<LaViewLoginHubProps> = ({ onNavigateTab })
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {onNavigateTab && (
+            <button
+              type="button"
+              data-testid="laview-open-live-feed-btn"
+              onClick={() => onNavigateTab('live-camera')}
+              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white flex items-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
+            >
+              <Video className="w-4 h-4" />
+              <span>Open Live Feed</span>
+            </button>
+          )}
           <a
             href={regionOption.portalUrl}
             target="_blank"

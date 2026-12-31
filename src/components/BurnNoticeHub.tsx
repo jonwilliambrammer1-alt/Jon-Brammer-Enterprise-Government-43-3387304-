@@ -53,6 +53,7 @@ import {
   type BurnNoticeLivePreferences,
 } from '../utils/burnNoticeLiveCore';
 import { BurnNoticeLiveAddon } from './BurnNoticeLiveAddon';
+import { BurnNoticeAiPanel } from './BurnNoticeAiPanel';
 
 type NoticeStatusFilter = 'all' | 'active' | BurnNoticeStatus;
 type AuditActionFilter = 'all' | BurnNoticeAuditAction;
@@ -950,6 +951,21 @@ export const BurnNoticeHub: React.FC = () => {
           </div>
         )}
       </section>
+
+      {/* Unified Burn Notice & All-Agency AI Supervisor */}
+      <BurnNoticeAiPanel
+        compact
+        onApplyDraftSuggestion={(draft) => {
+          setTarget(draft.suggestedTarget);
+          if (BURN_NOTICE_CATEGORIES.some((c) => c.id === draft.category)) {
+            setCategory(draft.category as BurnNoticeCategory);
+          }
+          if (BURN_NOTICE_SEVERITIES.some((s) => s.id === draft.severity)) {
+            handleSeverityChange(draft.severity as BurnNoticeSeverity);
+          }
+          setRemediation(draft.remediation);
+        }}
+      />
 
       {/* Live Burn Noticer Add-On */}
       <BurnNoticeLiveAddon

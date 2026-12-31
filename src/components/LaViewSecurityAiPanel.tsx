@@ -43,7 +43,7 @@ import {
 interface LaViewSecurityAiPanelProps {
   devices: ReadonlyArray<LaViewDeviceProfile>;
   regionLabel: string;
-  onNavigateTab?: (tabId: 'neon-omniverse-prime-supreme' | 'aladdin-ml-core' | 'hydra-fusion') => void;
+  onNavigateTab?: (tabId: 'live-camera' | 'neon-omniverse-prime-supreme' | 'aladdin-ml-core' | 'hydra-fusion') => void;
 }
 
 type CameraAiTab = 'protocols' | 'monitor' | 'audit';
@@ -339,14 +339,24 @@ export const LaViewSecurityAiPanel: React.FC<LaViewSecurityAiPanelProps> = ({
             <span>Export JSON</span>
           </button>
           {onNavigateTab && (
-            <button
-              type="button"
-              onClick={() => onNavigateTab('neon-omniverse-prime-supreme')}
-              className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-cyan-500/35 text-cyan-300 text-xs font-semibold flex items-center gap-1 cursor-pointer"
-            >
-              <span>Nexus Bridge</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('live-camera')}
+                className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-sky-500/40 text-sky-300 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+              >
+                <span>Live Feed</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('neon-omniverse-prime-supreme')}
+                className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-cyan-500/35 text-cyan-300 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+              >
+                <span>Nexus Bridge</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </>
           )}
         </div>
       </div>
