@@ -211,6 +211,36 @@ import {
   type BurnNoticeAiReport,
   type BurnNoticeAiSnapshot,
 } from './src/utils/burnNoticeAiCore.ts';
+import {
+  DEFAULT_LAUNCH_TARGET_NAME,
+  buildUnifiedServerContextLine,
+  evaluateUnifiedServerSnapshot,
+  sanitizeLaunchTargetName,
+  sanitizePublicOrigin,
+  type ServerLaunchState,
+  type UnifiedServerSnapshot,
+  type UnifiedServiceEntry,
+} from './src/utils/unifiedServerCore.ts';
+import {
+  buildAiRiseContextLine,
+  buildAiRiseFallbackBriefing,
+  buildAiRisePrompt,
+  evaluateAiRiseSnapshot,
+  type AiRiseBriefing,
+  type AiRiseHistoryEntry,
+  type AiRiseSnapshot,
+} from './src/utils/aiRiseCore.ts';
+import {
+  applyGeminiVibeCheckOverlay,
+  buildVibeCheckContextLine,
+  buildVibeCheckPrompt,
+  evaluateDeterministicVibeCheck,
+  evaluateVibeCheckHubSnapshot,
+  sanitizeVibeCheckInput,
+  type VibeCheckHubSnapshot,
+  type VibeCheckMetadata,
+  type VibeCheckResult,
+} from './src/utils/vibeCheckCore.ts';
 
 let getActiveMultiAgentContext: () => string = () =>
   'Multi-agent ML and networking mesh initializing.';
@@ -5263,9 +5293,354 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
     };
   }
 
+  let lastUnifiedSyncAt: string | null = null;
+  let lastUnifiedSyncSummary = 'Run "Sync All & Link Online" to probe every allowlisted online endpoint and verify all 17 subsystems.';
+  const launchTargetFilePath = path.join(vaultDir, 'launch-target.json');
+  let serverLaunchState: Partial<ServerLaunchState> = {
+    targetName: DEFAULT_LAUNCH_TARGET_NAME,
+    mode: 'full-launch',
+    launchedAt: new Date().toISOString(),
+    launchCount: 1,
+    lastLaunchSummary: `Full-on launch active for target "${DEFAULT_LAUNCH_TARGET_NAME}" across all unified AI build services.`,
+  };
+  try {
+    if (fs.existsSync(launchTargetFilePath)) {
+      const saved = JSON.parse(fs.readFileSync(launchTargetFilePath, 'utf8'));
+      if (saved && typeof saved === 'object') {
+        serverLaunchState = {
+          targetName: sanitizeLaunchTargetName(saved.targetName),
+          mode: saved.mode === 'full-launch' ? 'full-launch' : 'standby',
+          launchedAt: typeof saved.launchedAt === 'string' ? saved.launchedAt : null,
+          launchCount: Number.isFinite(Number(saved.launchCount)) ? Math.max(0, Math.floor(Number(saved.launchCount))) : 0,
+          lastLaunchSummary:
+            typeof saved.lastLaunchSummary === 'string' && saved.lastLaunchSummary.trim()
+              ? saved.lastLaunchSummary.trim().slice(0, 300)
+              : serverLaunchState.lastLaunchSummary,
+        };
+      }
+    }
+  } catch {
+    // Keep clean default target state
+  }
+  function persistLaunchState(next: Partial<ServerLaunchState>): void {
+    try {
+      fs.mkdirSync(vaultDir, { recursive: true });
+      const resolvedVault = path.resolve(vaultDir);
+      const resolvedTarget = path.resolve(launchTargetFilePath);
+      if (!resolvedTarget.startsWith(resolvedVault + path.sep)) return;
+      const tmpPath = `${resolvedTarget}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(next, null, 2), 'utf8');
+      fs.renameSync(tmpPath, resolvedTarget);
+    } catch {
+      // Non-fatal persistence error
+    }
+  }
+  let lastAiRiseBriefing: AiRiseBriefing | null = null;
+  const aiRiseHistory: AiRiseHistoryEntry[] = [];
+  const vibeCheckHistory: VibeCheckResult[] = [];
+  const unifiedStreamClients = new Map<string, express.Response>();
+  const UNIFIED_STREAM_MAX_CLIENTS = 50;
+
+  function resolvePublicOrigin(req?: express.Request): string | null {
+    const envOrigin = sanitizePublicOrigin(process.env.APP_URL);
+    if (envOrigin) return envOrigin;
+    if (!req) return null;
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0]?.trim();
+    const proto = forwardedProto === 'https' || forwardedProto === 'http' ? forwardedProto : req.protocol;
+    const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0]?.trim();
+    if (!hostHeader) return null;
+    // Allow only standard hostname/port characters
+    if (!/^[a-zA-Z0-9.:-]+$/.test(hostHeader)) return null;
+    return sanitizePublicOrigin(`${proto}://${hostHeader}`);
+  }
+
+  function collectUnifiedServices(fwSnap: ReturnType<typeof frameworkNetwork.verify>): UnifiedServiceEntry[] {
+    const maSnap = multiAgentSupervisor.getSnapshot();
+    const burnAiSnap = getBurnNoticeAiSnapshot();
+    const threatSnap = threatMatrix.getSnapshot();
+    const metaSnap = metaCoreEngine.getSnapshot(false);
+    const ghSnap = gitHubBuildFeed.getSnapshot();
+    const ngcSnap = neuralGovCom.getSnapshot();
+    const laViewStatus = laViewVault.getStatus(undefined);
+    const govChain = govTrackerStore.getChainAudit();
+
+    let vaultArchiveCount = 0;
+    try {
+      if (fs.existsSync(vaultDir)) {
+        vaultArchiveCount = fs.readdirSync(vaultDir).filter((f) => f.endsWith('.enc.json')).length;
+      }
+    } catch {
+      vaultArchiveCount = 0;
+    }
+
+    const geminiReady = Boolean(process.env.GEMINI_API_KEY?.trim());
+
+    return [
+      {
+        id: 'srv-express-gateway',
+        name: 'Express Gateway & Hardening',
+        group: 'gateway',
+        apiPrefix: '/api/*',
+        protocol: 'HTTP / Same-Origin + RL',
+        status: 'online',
+        detail: `Port ${PORT} · uptime ${Math.floor(process.uptime() / 60)}m · security headers active`,
+        linkedTab: 'threat-matrix',
+      },
+      {
+        id: 'srv-framework-baseline',
+        name: 'Build Framework & SHA-256 Baseline',
+        group: 'gateway',
+        apiPrefix: '/api/framework/*',
+        protocol: 'SHA-256 / REST',
+        status: fwSnap.missingCount === 0 ? 'online' : 'degraded',
+        detail: `${fwSnap.verifiedCount}/${fwSnap.totalFilesChecked} core files verified · ${fwSnap.driftCount} changed`,
+        linkedTab: 'firmware',
+      },
+      {
+        id: 'srv-multi-agents',
+        name: 'Multi-Agent ML & Raft Mesh',
+        group: 'intelligence',
+        apiPrefix: '/api/multi-agents/*',
+        protocol: 'FIPA-ACL / CNP / Raft',
+        status: maSnap.state.mesh?.raft.quorumMet ? 'online' : 'degraded',
+        detail: `Gen ${maSnap.state.learning?.learningGeneration ?? 0} · ${Math.round((maSnap.state.learning?.averageConfidence ?? 0) * 100)}% conf · T${maSnap.state.mesh?.raft.term ?? 1}`,
+        linkedTab: 'multi-agents',
+      },
+      {
+        id: 'srv-gemini-proxy',
+        name: 'Gemini AI Service Proxy',
+        group: 'intelligence',
+        apiPrefix: '/api/gemini-super-intel/*',
+        protocol: 'TLS 1.3 / Server Key Only',
+        status: geminiReady ? 'online' : 'degraded',
+        detail: geminiReady ? `${GEMINI_HELIUM_MODEL} · API key configured server-side` : 'GEMINI_API_KEY unset (deterministic fallback active)',
+        linkedTab: 'gemini-super-intel',
+      },
+      {
+        id: 'srv-burn-notice-live',
+        name: 'Internal Burn Notice Ledger',
+        group: 'ledgers',
+        apiPrefix: '/api/burn-notice/live/*',
+        protocol: 'SSE / SHA-256 Chain',
+        status: burnAiSnap.metrics.internal.chainValid ? 'online' : 'degraded',
+        detail: `${burnAiSnap.metrics.internal.activeNotices} active · chain ${burnAiSnap.metrics.internal.chainValid ? 'valid' : 'invalid'}`,
+        linkedTab: 'burn-notice',
+        realtimeStream: '/api/burn-notice/stream',
+      },
+      {
+        id: 'srv-agency-burn',
+        name: 'All-Agency Burn Noticer (48 Desks)',
+        group: 'ledgers',
+        apiPrefix: '/api/agency-burn/*',
+        protocol: 'SSE / Local Desk Ledger',
+        status: burnAiSnap.metrics.agency.chainValid ? 'online' : 'degraded',
+        detail: `${burnAiSnap.metrics.agency.activeNotices} active · ${burnAiSnap.metrics.agency.queuedReceipts} queued / ${burnAiSnap.metrics.agency.blockedReceipts} blocked`,
+        linkedTab: 'agency-burn-noticer',
+        realtimeStream: '/api/agency-burn/stream',
+      },
+      {
+        id: 'srv-burn-notice-ai',
+        name: 'Burn Notice & All-Agency AI Supervisor',
+        group: 'intelligence',
+        apiPrefix: '/api/burn-notice-ai/*',
+        protocol: 'REST / Risk Correlator',
+        status: 'online',
+        detail: `Risk ${burnAiSnap.metrics.burnRiskScore}/100 (${burnAiSnap.metrics.posture}) · ${burnAiSnap.metrics.mlRiskFeatures.recommendedEpochs} ep signal`,
+        linkedTab: 'burn-notice',
+      },
+      {
+        id: 'srv-threat-matrix',
+        name: 'AI Threat Matrix Analyzer',
+        group: 'security',
+        apiPrefix: '/api/threat-matrix/*',
+        protocol: 'SSE / SHA-256 Chain',
+        status: threatSnap.chainStatus.valid ? 'online' : 'degraded',
+        detail: `Posture ${threatSnap.summary.postureScore}/100 (${threatSnap.summary.postureLabel}) · ${threatSnap.summary.totalLogs} logs`,
+        linkedTab: 'threat-matrix',
+        realtimeStream: '/api/threat-matrix/stream',
+      },
+      {
+        id: 'srv-meta-core',
+        name: 'Meta Core & Engine Build One',
+        group: 'intelligence',
+        apiPrefix: '/api/meta-core/*',
+        protocol: 'SSE / Build Inventory',
+        status: metaSnap.verification.valid ? 'online' : 'degraded',
+        detail: `Readiness ${metaSnap.summary.readinessScore}/100 · ${metaSnap.summary.boundDomainsCount}/${metaSnap.summary.totalDomainsCount} domains`,
+        linkedTab: 'multi-agents',
+        realtimeStream: '/api/meta-core/stream',
+      },
+      {
+        id: 'srv-github-feed',
+        name: 'GitHub & Build Auto Feed',
+        group: 'integrations',
+        apiPrefix: '/api/github-feed/*',
+        protocol: 'SSE / HMAC Webhook',
+        status: 'online',
+        detail: `${ghSnap.summary.total} events (${ghSnap.summary.githubCount} GitHub · ${ghSnap.summary.buildCount} build)`,
+        linkedTab: 'network-protocols',
+        realtimeStream: '/api/github-feed/stream',
+      },
+      {
+        id: 'srv-neural-gov-com',
+        name: 'NeuralGovCom Local Channel Registry',
+        group: 'ledgers',
+        apiPrefix: '/api/neural-gov-com/*',
+        protocol: 'SSE / Local Chain',
+        status: ngcSnap.integrity.valid ? 'online' : 'degraded',
+        detail: `${ngcSnap.summary.activeChannels}/${ngcSnap.summary.totalChannels} active · ${ngcSnap.summary.totalMessages} local msgs`,
+        linkedTab: 'agency-burn-noticer',
+        realtimeStream: '/api/neural-gov-com/stream',
+      },
+      {
+        id: 'srv-gov-tracker',
+        name: 'Sealed Beacon Tracker & Audit',
+        group: 'security',
+        apiPrefix: '/api/gov-tracker/*',
+        protocol: 'AES-256-GCM / Chain',
+        status: govChain.valid ? 'online' : 'degraded',
+        detail: `${govChain.checkedCount} sealed event(s) · chain ${govChain.valid ? 'valid' : 'broken'}`,
+        linkedTab: 'ein-compliance',
+      },
+      {
+        id: 'srv-laview-vault',
+        name: 'LaView Camera Auth Vault',
+        group: 'security',
+        apiPrefix: '/api/laview/*',
+        protocol: 'scrypt / Bearer Session',
+        status: laViewStatus.configured ? 'online' : 'configured',
+        detail: laViewStatus.configured ? 'Account configured (login locked)' : 'Ready for local workspace setup',
+        linkedTab: 'laview',
+      },
+      {
+        id: 'srv-osi-matrix',
+        name: '79-Protocol OSI Policy Engine',
+        group: 'integrations',
+        apiPrefix: '/api/network-ingest',
+        protocol: 'OSI L1–L7 / AIMD',
+        status: NETWORK_PROTOCOLS.length >= 70 ? 'configured' : 'degraded',
+        detail: `${NETWORK_PROTOCOLS.length} cataloged · ${maSnap.state.mesh?.osiAlignment.hardenedCoveragePct ?? 0}% hardened`,
+        linkedTab: 'network-protocols',
+      },
+      {
+        id: 'srv-local-vault',
+        name: 'Encrypted Local Snapshot Vault',
+        group: 'storage',
+        apiPrefix: '/api/build-vault/*',
+        protocol: 'AES-256-GCM / Local FS',
+        status: 'configured',
+        detail: `${vaultArchiveCount} archive(s) · ${vaultKeyResolution.ephemeral ? 'ephemeral key' : 'persistent key'}`,
+        linkedTab: 'vault',
+      },
+      {
+        id: 'srv-ai-rise',
+        name: 'AI Rise & 6-Era Evolution Engine',
+        group: 'intelligence',
+        apiPrefix: '/api/ai-rise/*',
+        protocol: 'REST / Multi-Era Index',
+        status: 'online',
+        detail: `6 eras tracked · ML Gen ${maSnap.state.learning?.learningGeneration ?? 0} · Gemini ${geminiReady ? 'live' : 'fallback'}`,
+        linkedTab: 'framework-network',
+      },
+      {
+        id: 'srv-youtube-vibecheck',
+        name: 'YouTube Labs VibeCheck AI Coach',
+        group: 'intelligence',
+        apiPrefix: '/api/youtube/vibe-check/*',
+        protocol: 'YouTube oEmbed / Gemini',
+        status: vibeCheckHistory.length > 0 ? 'online' : 'configured',
+        detail: `${vibeCheckHistory.length} check(s) run · ${geminiReady ? 'Gemini live' : 'deterministic coach'}`,
+        linkedTab: 'youtube',
+      },
+    ];
+  }
+
+  function getUnifiedServerSnapshot(req?: express.Request): UnifiedServerSnapshot {
+    const fwSnap = frameworkNetwork.verify(false);
+    const services = collectUnifiedServices(fwSnap);
+    const mem = process.memoryUsage();
+    return evaluateUnifiedServerSnapshot({
+      port: PORT,
+      hostLabel: `0.0.0.0:${PORT}`,
+      publicOrigin: resolvePublicOrigin(req),
+      uptimeSec: process.uptime(),
+      memoryRssMb: mem.rss / (1024 * 1024),
+      memoryHeapUsedMb: mem.heapUsed / (1024 * 1024),
+      activeStreamWatchers: unifiedStreamClients.size,
+      services,
+      connectivity: lastConnectivitySnapshot,
+      framework: fwSnap,
+      launchState: serverLaunchState,
+      lastSyncAt: lastUnifiedSyncAt,
+      lastSyncSummary: lastUnifiedSyncSummary,
+    });
+  }
+
+  function broadcastUnifiedServerEvent(eventName: string, payload: unknown): void {
+    const serialized = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
+    for (const [clientId, clientRes] of unifiedStreamClients.entries()) {
+      try {
+        clientRes.write(serialized);
+      } catch {
+        unifiedStreamClients.delete(clientId);
+      }
+    }
+  }
+
+  function getAiRiseSnapshot(req?: express.Request): AiRiseSnapshot {
+    const fwSnap = frameworkNetwork.verify(false);
+    const maSnap = multiAgentSupervisor.getSnapshot();
+    const burnSnap = getBurnNoticeAiSnapshot();
+    const threatSnap = threatMatrix.getSnapshot();
+    const metaSnap = metaCoreEngine.getSnapshot(false);
+    const unifiedSnap = getUnifiedServerSnapshot(req);
+    const pypiOnline = Boolean(
+      lastConnectivitySnapshot?.connectors.some(
+        (c) => c.id === 'pypi-ml-sklearn' && c.status === 'online'
+      )
+    );
+    return evaluateAiRiseSnapshot({
+      signals: {
+        osiProtocolCount: NETWORK_PROTOCOLS.length,
+        osiHardenedPct: maSnap.state.mesh?.osiAlignment.hardenedCoveragePct ?? 0,
+        threatPostureScore: threatSnap.summary.postureScore,
+        threatChainValid: threatSnap.chainStatus.valid,
+        mlGeneration: maSnap.state.learning?.learningGeneration ?? 0,
+        mlConfidencePct: Math.round((maSnap.state.learning?.averageConfidence ?? 0) * 100),
+        agentCount: maSnap.state.agents.length,
+        raftQuorumMet: Boolean(maSnap.state.mesh?.raft.quorumMet),
+        burnRiskScore: burnSnap.metrics.burnRiskScore,
+        burnChainsValid:
+          burnSnap.metrics.internal.chainValid && burnSnap.metrics.agency.chainValid,
+        geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+        pypiSklearnOnline: pypiOnline,
+        unifiedScore: unifiedSnap.readinessScore,
+        servicesOnline: unifiedSnap.servicesOnline,
+        servicesTotal: unifiedSnap.servicesTotal,
+        onlineLinksCount: unifiedSnap.onlineLinksCount,
+        totalLinksCount: unifiedSnap.totalLinksCount,
+        integrityVerified: fwSnap.verifiedCount,
+        integrityTotal: fwSnap.totalFilesChecked,
+        metaReadinessScore: metaSnap.summary.readinessScore,
+      },
+      lastBriefing: lastAiRiseBriefing,
+      history: aiRiseHistory,
+    });
+  }
+
+  function getVibeCheckSnapshot(): VibeCheckHubSnapshot {
+    return evaluateVibeCheckHubSnapshot({
+      history: vibeCheckHistory,
+      geminiPowered: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    });
+  }
+
   getActiveMultiAgentContext = () => {
     const burnSnap = getBurnNoticeAiSnapshot();
-    return `${multiAgentSupervisor.getAiContextSummary()} ${buildConnectivityContextLine(lastConnectivitySnapshot)} ${buildBurnNoticeAiContextLine(burnSnap.metrics)}`;
+    const unifiedSnap = getUnifiedServerSnapshot();
+    const aiRiseSnap = getAiRiseSnapshot();
+    const vibeSnap = getVibeCheckSnapshot();
+    return `${multiAgentSupervisor.getAiContextSummary()} ${buildConnectivityContextLine(lastConnectivitySnapshot)} ${buildBurnNoticeAiContextLine(burnSnap.metrics)} ${buildUnifiedServerContextLine(unifiedSnap)} ${buildAiRiseContextLine(aiRiseSnap)} ${buildVibeCheckContextLine(vibeSnap)}`;
   };
 
   app.get('/api/multi-agents/status', (_req, res) => {
@@ -5728,6 +6103,554 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
     } catch {
       return res.json(fallback);
     }
+  });
+
+  // Unified Master Server Control Plane & Online Network Hub
+  const unifiedHeartbeatTimer = setInterval(() => {
+    if (unifiedStreamClients.size === 0) return;
+    const snap = getUnifiedServerSnapshot();
+    broadcastUnifiedServerEvent('heartbeat', {
+      generatedAt: snap.generatedAt,
+      posture: snap.posture,
+      readinessScore: snap.readinessScore,
+      servicesOnline: snap.servicesOnline,
+      servicesTotal: snap.servicesTotal,
+      onlineLinksCount: snap.onlineLinksCount,
+      totalLinksCount: snap.totalLinksCount,
+      uptimeSec: snap.uptimeSec,
+      memoryRssMb: snap.memoryRssMb,
+      activeStreamWatchers: unifiedStreamClients.size,
+    });
+  }, 20000);
+  if (typeof unifiedHeartbeatTimer.unref === 'function') {
+    unifiedHeartbeatTimer.unref();
+  }
+
+  function sendUnifiedHealth(req: express.Request, res: express.Response) {
+    res.setHeader('Cache-Control', 'no-store');
+    const snap = getUnifiedServerSnapshot(req);
+    res.json({
+      ok: snap.posture === 'online',
+      status: snap.posture,
+      server: snap.serverName,
+      version: snap.version,
+      port: snap.port,
+      publicOrigin: snap.publicOrigin,
+      uptimeSec: snap.uptimeSec,
+      readinessScore: snap.readinessScore,
+      servicesOnline: snap.servicesOnline,
+      servicesTotal: snap.servicesTotal,
+      onlineLinksCount: snap.onlineLinksCount,
+      totalLinksCount: snap.totalLinksCount,
+      routeGroupCount: snap.routeGroupCount,
+      integrityVerified: snap.integrityVerified,
+      integrityTotal: snap.integrityTotal,
+      targetName: snap.launchState.targetName,
+      launchMode: snap.launchState.mode,
+      launchedAt: snap.launchState.launchedAt,
+      aiBuildsOnline: snap.launchState.aiBuildsOnline,
+      aiBuildsTotal: snap.launchState.aiBuildsTotal,
+      timestamp: snap.generatedAt,
+    });
+  }
+
+  app.get('/api/health', sendUnifiedHealth);
+  app.get('/api/unified-server/health', sendUnifiedHealth);
+
+  app.get('/api/unified-server/status', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      unifiedServer: getUnifiedServerSnapshot(req),
+      connectivity: lastConnectivitySnapshot,
+      framework: frameworkNetwork.verify(false),
+    });
+  });
+
+  app.get('/api/unified-server/manifest', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const snap = getUnifiedServerSnapshot(req);
+    res.json({
+      manifestType: 'apex-synapse-unified-server',
+      generatedAt: snap.generatedAt,
+      launchTarget: snap.launchState,
+      server: {
+        name: snap.serverName,
+        version: snap.version,
+        mode: snap.mode,
+        port: snap.port,
+        publicOrigin: snap.publicOrigin,
+        healthEndpoint: snap.healthEndpoint,
+        streamEndpoint: snap.streamEndpoint,
+      },
+      summary: {
+        posture: snap.posture,
+        readinessScore: snap.readinessScore,
+        servicesOnline: snap.servicesOnline,
+        servicesTotal: snap.servicesTotal,
+        onlineLinksCount: snap.onlineLinksCount,
+        totalLinksCount: snap.totalLinksCount,
+        routeGroupCount: snap.routeGroupCount,
+      },
+      services: snap.services.map((s) => ({
+        id: s.id,
+        name: s.name,
+        group: s.group,
+        apiPrefix: s.apiPrefix,
+        protocol: s.protocol,
+        status: s.status,
+      })),
+      onlineLinks: snap.onlineLinks.map((l) => ({
+        id: l.id,
+        name: l.name,
+        zone: l.zone,
+        endpointLabel: l.endpointLabel,
+        protocol: l.protocol,
+        status: l.status,
+        latencyMs: l.latencyMs,
+      })),
+      routeGroups: snap.routeGroups,
+      disclaimer:
+        'Single Express host running inside this workspace. External probes use fixed allowlisted public HTTPS endpoints only. No secrets or private credentials are exposed.',
+    });
+  });
+
+  app.get('/api/unified-server/stream', (req, res) => {
+    if (unifiedStreamClients.size >= UNIFIED_STREAM_MAX_CLIENTS) {
+      return res.status(429).json({ ok: false, error: 'Too many live unified stream watchers.' });
+    }
+    const clientId = `us-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    unifiedStreamClients.set(clientId, res);
+    const initial = getUnifiedServerSnapshot(req);
+    res.write(`event: snapshot\ndata: ${JSON.stringify(initial)}\n\n`);
+
+    req.on('close', () => {
+      unifiedStreamClients.delete(clientId);
+    });
+  });
+
+  app.post('/api/unified-server/sync-all', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const activated = await executeConnectAndActivateMl();
+      try {
+        threatMatrix.runPulse();
+      } catch {
+        // non-fatal pulse error
+      }
+      const internalChain = burnNoticeLive.verifyChain();
+      const agencyChain = agencyBurnLive.verifyChain();
+      const nowIso = new Date().toISOString();
+
+      const preUnified = getUnifiedServerSnapshot(req);
+      lastUnifiedSyncAt = nowIso;
+      lastUnifiedSyncSummary = `Synced all ${preUnified.servicesTotal} subsystems + ${activated.connectivity.onlineCount + activated.connectivity.configuredCount}/${activated.connectivity.totalConnectors} connections (${activated.connectivity.reachabilityPct}% reachable) · ML Gen ${activated.multiAgent.state.learning?.learningGeneration ?? 0} · chains ${internalChain.audit.valid && agencyChain.audit.valid ? 'verified' : 'check'}.`;
+
+      const unifiedServer = getUnifiedServerSnapshot(req);
+      const aiRise = getAiRiseSnapshot(req);
+      broadcastUnifiedServerEvent('sync', unifiedServer);
+
+      res.json({
+        ok: true,
+        unifiedServer,
+        aiRise,
+        connectivity: activated.connectivity,
+        framework: activated.framework,
+        multiAgent: activated.multiAgent,
+        burnNoticeAi: activated.burnNoticeAi,
+        chains: {
+          internalValid: internalChain.audit.valid,
+          agencyValid: agencyChain.audit.valid,
+        },
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        ok: false,
+        error: error?.message || 'Unified server sync failed.',
+      });
+    }
+  });
+
+  app.post('/api/unified-server/launch', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const targetName = sanitizeLaunchTargetName(req.body?.targetName ?? serverLaunchState.targetName);
+      const activated = await executeConnectAndActivateMl();
+      try {
+        threatMatrix.runPulse();
+      } catch {
+        // non-fatal pulse error
+      }
+      const internalChain = burnNoticeLive.verifyChain();
+      const agencyChain = agencyBurnLive.verifyChain();
+      const nowIso = new Date().toISOString();
+
+      const preUnified = getUnifiedServerSnapshot(req);
+      const nextLaunchCount = (serverLaunchState.launchCount ?? 0) + 1;
+      const summaryText = `Full-on launch executed for "${targetName}" across ${preUnified.launchState.aiBuildsOnline}/${preUnified.launchState.aiBuildsTotal} AI builds and ${preUnified.servicesTotal} subsystems (${activated.connectivity.onlineCount + activated.connectivity.configuredCount}/${activated.connectivity.totalConnectors} online probes · ML Gen ${activated.multiAgent.state.learning?.learningGeneration ?? 0}).`;
+
+      serverLaunchState = {
+        targetName,
+        mode: 'full-launch',
+        launchedAt: nowIso,
+        launchCount: nextLaunchCount,
+        lastLaunchSummary: summaryText,
+      };
+      persistLaunchState(serverLaunchState);
+
+      lastUnifiedSyncAt = nowIso;
+      lastUnifiedSyncSummary = summaryText;
+
+      const unifiedServer = getUnifiedServerSnapshot(req);
+      const aiRise = getAiRiseSnapshot(req);
+      const vibeCheck = getVibeCheckSnapshot();
+      broadcastUnifiedServerEvent('launch', unifiedServer);
+      broadcastUnifiedServerEvent('sync', unifiedServer);
+
+      res.json({
+        ok: true,
+        unifiedServer,
+        aiRise,
+        vibeCheck,
+        connectivity: activated.connectivity,
+        framework: activated.framework,
+        multiAgent: activated.multiAgent,
+        burnNoticeAi: activated.burnNoticeAi,
+        chains: {
+          internalValid: internalChain.audit.valid,
+          agencyValid: agencyChain.audit.valid,
+        },
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        ok: false,
+        error: error?.message || 'Full-on launch execution failed.',
+      });
+    }
+  });
+
+  // AI Rise & 6-Era Evolution Integration Routes
+  app.get('/api/ai-rise/status', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      aiRise: getAiRiseSnapshot(req),
+    });
+  });
+
+  app.post('/api/ai-rise/evolve', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const activated = await executeConnectAndActivateMl();
+      try {
+        threatMatrix.runPulse();
+      } catch {
+        // non-fatal
+      }
+      const internalChain = burnNoticeLive.verifyChain();
+      const agencyChain = agencyBurnLive.verifyChain();
+      const nowIso = new Date().toISOString();
+      const preUnified = getUnifiedServerSnapshot(req);
+      lastUnifiedSyncAt = nowIso;
+      lastUnifiedSyncSummary = `Synced all ${preUnified.servicesTotal} subsystems + ${activated.connectivity.onlineCount + activated.connectivity.configuredCount}/${activated.connectivity.totalConnectors} connections (${activated.connectivity.reachabilityPct}% reachable) · ML Gen ${activated.multiAgent.state.learning?.learningGeneration ?? 0} · chains ${internalChain.audit.valid && agencyChain.audit.valid ? 'verified' : 'check'}.`;
+
+      const unifiedServer = getUnifiedServerSnapshot(req);
+      const aiRise = getAiRiseSnapshot(req);
+      aiRiseHistory.push({
+        at: nowIso,
+        evolutionIndex: aiRise.evolutionIndex,
+        mlGeneration: aiRise.signals.mlGeneration,
+        servicesOnline: aiRise.signals.servicesOnline,
+        onlineLinksCount: aiRise.signals.onlineLinksCount,
+        note: `Evolved to ${aiRise.evolutionIndex}/100 (${aiRise.momentumLabel})`,
+      });
+      if (aiRiseHistory.length > 12) {
+        aiRiseHistory.splice(0, aiRiseHistory.length - 12);
+      }
+
+      const refreshedAiRise = getAiRiseSnapshot(req);
+      broadcastUnifiedServerEvent('sync', unifiedServer);
+
+      res.json({
+        ok: true,
+        aiRise: refreshedAiRise,
+        unifiedServer,
+        connectivity: activated.connectivity,
+        framework: activated.framework,
+        burnNoticeAi: activated.burnNoticeAi,
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        ok: false,
+        error: error?.message || 'AI Rise integration update failed.',
+      });
+    }
+  });
+
+  app.post('/api/ai-rise/briefing', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body || {};
+    const rawQuestion = typeof body.question === 'string' ? body.question.trim() : '';
+    const question = rawQuestion ? rawQuestion.slice(0, 500) : null;
+    const evolveNow = Boolean(body.evolveNow);
+
+    let activated: Awaited<ReturnType<typeof executeConnectAndActivateMl>> | null = null;
+    let unifiedServer: UnifiedServerSnapshot | null = null;
+
+    if (evolveNow) {
+      try {
+        activated = await executeConnectAndActivateMl();
+        const preUnified = getUnifiedServerSnapshot(req);
+        lastUnifiedSyncAt = new Date().toISOString();
+        lastUnifiedSyncSummary = `Synced all ${preUnified.servicesTotal} subsystems + ${activated.connectivity.onlineCount + activated.connectivity.configuredCount}/${activated.connectivity.totalConnectors} connections (${activated.connectivity.reachabilityPct}% reachable) · ML Gen ${activated.multiAgent.state.learning?.learningGeneration ?? 0}.`;
+        unifiedServer = getUnifiedServerSnapshot(req);
+        broadcastUnifiedServerEvent('sync', unifiedServer);
+      } catch {
+        // Proceed with current live snapshot
+      }
+    }
+
+    const aiRiseBefore = getAiRiseSnapshot(req);
+    const fallbackText = buildAiRiseFallbackBriefing(aiRiseBefore, question);
+    let narrative = fallbackText;
+    let source: 'gemini' | 'deterministic' = 'deterministic';
+
+    if (ai) {
+      try {
+        const prompt = buildAiRisePrompt(aiRiseBefore, question);
+        let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+        const interaction = await Promise.race([
+          ai.interactions.create({
+            model: GEMINI_HELIUM_MODEL,
+            input: prompt,
+            store: false,
+          }),
+          new Promise<never>((_, reject) => {
+            timeoutHandle = setTimeout(
+              () => reject(new Error('AI Rise briefing timed out')),
+              6000
+            );
+          }),
+        ]).finally(() => {
+          if (timeoutHandle) clearTimeout(timeoutHandle);
+        });
+        const rawText =
+          typeof (interaction as any)?.output_text === 'string'
+            ? (interaction as any).output_text
+            : Array.isArray((interaction as any)?.outputs)
+            ? (interaction as any).outputs
+                .map((o: any) => (typeof o?.text === 'string' ? o.text : ''))
+                .join('\n')
+            : '';
+        if (rawText.trim()) {
+          narrative = rawText.trim();
+          source = 'gemini';
+        }
+      } catch {
+        narrative = fallbackText;
+        source = 'deterministic';
+      }
+    }
+
+    lastAiRiseBriefing = {
+      generatedAt: new Date().toISOString(),
+      source,
+      question,
+      narrative,
+      evolutionIndex: aiRiseBefore.evolutionIndex,
+      currentStageTitle: aiRiseBefore.dominantEraTitle,
+      evolvedNow: evolveNow,
+      mlGeneration: aiRiseBefore.signals.mlGeneration,
+    };
+
+    if (evolveNow) {
+      aiRiseHistory.push({
+        at: lastAiRiseBriefing.generatedAt,
+        evolutionIndex: aiRiseBefore.evolutionIndex,
+        mlGeneration: aiRiseBefore.signals.mlGeneration,
+        servicesOnline: aiRiseBefore.signals.servicesOnline,
+        onlineLinksCount: aiRiseBefore.signals.onlineLinksCount,
+        note: `Briefing (${source}) at ${aiRiseBefore.evolutionIndex}/100`,
+      });
+      if (aiRiseHistory.length > 12) {
+        aiRiseHistory.splice(0, aiRiseHistory.length - 12);
+      }
+    }
+
+    res.json({
+      ok: true,
+      aiRise: getAiRiseSnapshot(req),
+      briefing: lastAiRiseBriefing,
+      unifiedServer,
+      connectivity: activated?.connectivity ?? lastConnectivitySnapshot,
+      framework: activated?.framework ?? null,
+      burnNoticeAi: activated?.burnNoticeAi ?? null,
+    });
+  });
+
+  // YouTube Labs VibeCheck AI Coach Routes
+  app.get('/api/youtube/vibe-check/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      vibeCheck: getVibeCheckSnapshot(),
+    });
+  });
+
+  app.post('/api/youtube/vibe-check/analyze', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const input = sanitizeVibeCheckInput(req.body || {});
+      let metadata: VibeCheckMetadata | null = null;
+      let metadataNote = 'Draft scored using creator-supplied notes.';
+
+      // Optional strictly allowlisted YouTube oEmbed grounding
+      if (input.url) {
+        const parsed = parseYouTubeUrl(input.url);
+        if (!parsed || parsed.kind === 'channel') {
+          return res.status(400).json({
+            ok: false,
+            error: 'Provide a valid public YouTube video or Shorts URL (or leave the URL blank for draft coaching).',
+          });
+        }
+        const controller = new AbortController();
+        const oembedTimeout = setTimeout(() => controller.abort(), 5000);
+        try {
+          const oembedEndpoint = `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(
+            parsed.canonicalUrl
+          )}`;
+          const upstream = await fetch(oembedEndpoint, {
+            signal: controller.signal,
+            headers: { 'User-Agent': 'APEX-SYNAPSE-VibeCheck/1.0' },
+          });
+          if (upstream.ok) {
+            const data = (await upstream.json()) as {
+              title?: string;
+              author_name?: string;
+              thumbnail_url?: string;
+            };
+            metadata = {
+              title: (data.title || input.title || 'YouTube Video').trim().slice(0, 180),
+              authorName: (data.author_name || input.authorName || 'YouTube').trim().slice(0, 100),
+              canonicalUrl: parsed.canonicalUrl,
+              videoId: parsed.videoId,
+              thumbnailUrl:
+                data.thumbnail_url ||
+                (parsed.videoId ? buildYouTubeThumbnailUrl(parsed.videoId, 'hqdefault') : undefined),
+              groundedVia: 'youtube-oembed',
+            };
+            metadataNote = 'Grounded with live YouTube oEmbed metadata.';
+          } else {
+            metadata = {
+              title: input.title || 'YouTube Draft',
+              authorName: input.authorName || 'YouTube Creator',
+              canonicalUrl: parsed.canonicalUrl,
+              videoId: parsed.videoId,
+              thumbnailUrl: parsed.videoId
+                ? buildYouTubeThumbnailUrl(parsed.videoId, 'hqdefault')
+                : undefined,
+              groundedVia: 'creator-input',
+            };
+            metadataNote = `YouTube oEmbed returned HTTP ${upstream.status}; scored using your creator notes.`;
+          }
+        } catch {
+          metadata = {
+            title: input.title || 'YouTube Draft',
+            authorName: input.authorName || 'YouTube Creator',
+            canonicalUrl: parsed.canonicalUrl,
+            videoId: parsed.videoId,
+            thumbnailUrl: parsed.videoId
+              ? buildYouTubeThumbnailUrl(parsed.videoId, 'hqdefault')
+              : undefined,
+            groundedVia: 'creator-input',
+          };
+          metadataNote = 'YouTube oEmbed lookup timed out; scored using your creator notes.';
+        } finally {
+          clearTimeout(oembedTimeout);
+        }
+      }
+
+      const baseline = evaluateDeterministicVibeCheck({
+        input,
+        metadata,
+        id: `vibe-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      });
+
+      let finalResult: VibeCheckResult = baseline;
+      if (ai) {
+        try {
+          const prompt = buildVibeCheckPrompt({ input, baseline, metadata });
+          let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+          const interaction = await Promise.race([
+            ai.interactions.create({
+              model: GEMINI_HELIUM_MODEL,
+              input: prompt,
+              store: false,
+            }),
+            new Promise<never>((_, reject) => {
+              timeoutHandle = setTimeout(
+                () => reject(new Error('VibeCheck Gemini coaching timed out')),
+                6000
+              );
+            }),
+          ]).finally(() => {
+            if (timeoutHandle) clearTimeout(timeoutHandle);
+          });
+          const rawText =
+            typeof (interaction as any)?.output_text === 'string'
+              ? (interaction as any).output_text
+              : Array.isArray((interaction as any)?.outputs)
+              ? (interaction as any).outputs
+                  .map((o: any) => (typeof o?.text === 'string' ? o.text : ''))
+                  .join('\n')
+              : '';
+          const overlaid = applyGeminiVibeCheckOverlay(baseline, rawText);
+          if (overlaid) {
+            finalResult = overlaid;
+          }
+        } catch {
+          finalResult = baseline;
+        }
+      }
+
+      vibeCheckHistory.push(finalResult);
+      if (vibeCheckHistory.length > 12) {
+        vibeCheckHistory.splice(0, vibeCheckHistory.length - 12);
+      }
+
+      const unifiedServer = getUnifiedServerSnapshot(req);
+      broadcastUnifiedServerEvent('sync', unifiedServer);
+
+      res.json({
+        ok: true,
+        result: finalResult,
+        vibeCheck: getVibeCheckSnapshot(),
+        unifiedServer,
+        metadataNote,
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        ok: false,
+        error: error?.message || 'VibeCheck analysis failed.',
+      });
+    }
+  });
+
+  app.post('/api/youtube/vibe-check/clear', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    vibeCheckHistory.length = 0;
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+    res.json({
+      ok: true,
+      vibeCheck: getVibeCheckSnapshot(),
+      unifiedServer,
+    });
   });
 
   app.post('/api/multi-agents/config', (req, res) => {

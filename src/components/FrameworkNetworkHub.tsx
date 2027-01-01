@@ -18,23 +18,31 @@ import {
 } from '../utils/frameworkNetworkCore';
 import type { LiveConnectivitySnapshot } from '../utils/networkConnectorsCore';
 import type { BurnNoticeAiSnapshot } from '../utils/burnNoticeAiCore';
+import type { UnifiedServerSnapshot } from '../utils/unifiedServerCore';
+import type { AiRiseSnapshot } from '../utils/aiRiseCore';
 import { BurnNoticeAiPanel } from './BurnNoticeAiPanel';
+import { UnifiedServerPanel } from './UnifiedServerPanel';
+import { AiRisePanel } from './AiRisePanel';
+import { YouTubeVibeCheckPanel } from './YouTubeVibeCheckPanel';
 
 export interface FrameworkNetworkHubProps {
   onNavigateTab?: (tabId: NonNullable<BuildNetworkNode['linkedTab']>) => void;
 }
 
 const NODE_POSITIONS: Record<string, { x: number; y: number }> = {
-  'spa-pwa': { x: 100, y: 90 },
-  'camera-safety': { x: 100, y: 265 },
-  'api-gateway': { x: 270, y: 125 },
-  'security-shield': { x: 470, y: 65 },
-  'gemini-proxy': { x: 470, y: 160 },
-  'osi-policy-core': { x: 470, y: 255 },
-  'multi-agent-mesh': { x: 675, y: 115 },
-  'burn-notice-ai': { x: 675, y: 245 },
-  'local-vault': { x: 860, y: 95 },
-  'cert-store': { x: 860, y: 235 },
+  'spa-pwa': { x: 92, y: 95 },
+  'camera-safety': { x: 92, y: 265 },
+  'api-gateway': { x: 255, y: 180 },
+  'security-shield': { x: 465, y: 55 },
+  'unified-server': { x: 465, y: 138 },
+  'gemini-proxy': { x: 465, y: 222 },
+  'osi-policy-core': { x: 465, y: 305 },
+  'multi-agent-mesh': { x: 675, y: 66 },
+  'ai-rise-core': { x: 675, y: 146 },
+  'youtube-vibecheck': { x: 675, y: 226 },
+  'burn-notice-ai': { x: 675, y: 306 },
+  'local-vault': { x: 865, y: 118 },
+  'cert-store': { x: 865, y: 245 },
 };
 
 export const FrameworkNetworkHub: React.FC<FrameworkNetworkHubProps> = ({
@@ -43,7 +51,9 @@ export const FrameworkNetworkHub: React.FC<FrameworkNetworkHubProps> = ({
   const [snapshot, setSnapshot] = useState<FrameworkSnapshot | null>(null);
   const [connectivity, setConnectivity] = useState<LiveConnectivitySnapshot | null>(null);
   const [burnNoticeAi, setBurnNoticeAi] = useState<BurnNoticeAiSnapshot | null>(null);
-  const [selectedNodeId, setSelectedNodeId] = useState<string>('multi-agent-mesh');
+  const [unifiedServer, setUnifiedServer] = useState<UnifiedServerSnapshot | null>(null);
+  const [aiRise, setAiRise] = useState<AiRiseSnapshot | null>(null);
+  const [selectedNodeId, setSelectedNodeId] = useState<string>('ai-rise-core');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<'verify' | 'lock' | 'connect' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -334,25 +344,25 @@ export const FrameworkNetworkHub: React.FC<FrameworkNetworkHubProps> = ({
 
               <div className="overflow-x-auto">
                 <svg
-                  viewBox="0 0 960 330"
+                  viewBox="0 0 960 360"
                   role="img"
                   aria-label="Internal build network topology diagram"
                   className="w-full min-w-[680px] h-auto rounded-lg bg-slate-950/80 border border-slate-800/80"
                 >
                   {/* Zone labels */}
-                  <text x="100" y="24" textAnchor="middle" className="fill-slate-500 text-[10px] font-mono">
+                  <text x="92" y="22" textAnchor="middle" className="fill-slate-500 text-[10px] font-mono">
                     CLIENT
                   </text>
-                  <text x="270" y="24" textAnchor="middle" className="fill-slate-500 text-[10px] font-mono">
+                  <text x="255" y="22" textAnchor="middle" className="fill-slate-500 text-[10px] font-mono">
                     EDGE
                   </text>
-                  <text x="470" y="24" textAnchor="middle" className="fill-slate-500 text-[10px] font-mono">
+                  <text x="465" y="22" textAnchor="middle" className="fill-slate-500 text-[10px] font-mono">
                     SERVER CORE
                   </text>
-                  <text x="675" y="24" textAnchor="middle" className="fill-slate-500 text-[10px] font-mono">
+                  <text x="675" y="22" textAnchor="middle" className="fill-slate-500 text-[10px] font-mono">
                     AI MESH
                   </text>
-                  <text x="860" y="24" textAnchor="middle" className="fill-slate-500 text-[10px] font-mono">
+                  <text x="865" y="22" textAnchor="middle" className="fill-slate-500 text-[10px] font-mono">
                     DATA
                   </text>
 
@@ -513,7 +523,9 @@ export const FrameworkNetworkHub: React.FC<FrameworkNetworkHubProps> = ({
                   >
                     <div className="min-w-0 space-y-0.5">
                       <div className="text-xs font-medium text-slate-100">
-                        <span className="font-mono text-slate-500 mr-1.5">0{stage.order}</span>
+                        <span className="font-mono text-slate-500 mr-1.5">
+                          {String(stage.order).padStart(2, '0')}
+                        </span>
                         {stage.name}
                       </div>
                       <div className="text-[11px] text-slate-400 leading-snug">
@@ -595,6 +607,40 @@ export const FrameworkNetworkHub: React.FC<FrameworkNetworkHubProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Unified Master Server & Online Network Hub */}
+          <UnifiedServerPanel
+            externalSnapshot={unifiedServer}
+            onSyncUpdates={(payload) => {
+              if (payload.unifiedServer) setUnifiedServer(payload.unifiedServer);
+              if (payload.aiRise) setAiRise(payload.aiRise);
+              if (payload.connectivity) setConnectivity(payload.connectivity);
+              if (payload.framework) setSnapshot(payload.framework);
+              if (payload.burnNoticeAi) setBurnNoticeAi(payload.burnNoticeAi);
+            }}
+            onNavigateTab={onNavigateTab}
+          />
+
+          {/* Rise of Artificial Intelligence & Evolution Matrix */}
+          <AiRisePanel
+            externalSnapshot={aiRise}
+            onSyncUpdates={(payload) => {
+              if (payload.aiRise) setAiRise(payload.aiRise);
+              if (payload.unifiedServer) setUnifiedServer(payload.unifiedServer);
+              if (payload.connectivity) setConnectivity(payload.connectivity);
+              if (payload.framework) setSnapshot(payload.framework);
+              if (payload.burnNoticeAi) setBurnNoticeAi(payload.burnNoticeAi);
+            }}
+            onNavigateTab={onNavigateTab}
+          />
+
+          {/* YouTube Labs VibeCheck AI Coach */}
+          <YouTubeVibeCheckPanel
+            onSyncUpdates={(payload) => {
+              if (payload.unifiedServer) setUnifiedServer(payload.unifiedServer);
+            }}
+            onNavigateTab={onNavigateTab}
+          />
 
           {/* Unified Burn Notice & All-Agency AI Supervisor */}
           <BurnNoticeAiPanel

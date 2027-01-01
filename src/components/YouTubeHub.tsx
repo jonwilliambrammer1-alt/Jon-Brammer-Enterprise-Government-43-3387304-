@@ -37,6 +37,7 @@ import {
   type YouTubeLibraryItem,
   type YouTubeNote,
 } from '../utils/youtubeCore';
+import { YouTubeVibeCheckPanel } from './YouTubeVibeCheckPanel';
 
 const FILTER_OPTIONS: ReadonlyArray<'All' | YouTubeCategory> = ['All', ...YOUTUBE_CATEGORIES];
 
@@ -1042,6 +1043,20 @@ export const YouTubeHub: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* YouTube Labs VibeCheck AI Coach */}
+      <YouTubeVibeCheckPanel
+        prefill={
+          activeItem
+            ? {
+                url: activeItem.watchUrl,
+                title: activeItem.title,
+                authorName: activeItem.authorName,
+                category: activeItem.category,
+              }
+            : null
+        }
+      />
     </section>
   );
 };
