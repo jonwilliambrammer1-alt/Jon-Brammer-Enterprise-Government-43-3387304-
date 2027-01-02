@@ -27,6 +27,9 @@ export type VoiceCommandActionId =
   | 'open-planner'
   | 'open-grocery'
   | 'open-ai-chef'
+  | 'apex-vibe-check'
+  | 'talkie-standby'
+  | 'talkie-wake'
   | 'stop-listening';
 
 export interface VoiceCommandSpec {
@@ -61,11 +64,43 @@ export interface VoiceCommandLogEntry {
 
 export const VOICE_COMMAND_EVENT = 'apex-voice-command-dispatch';
 export const VOICE_SAVE_BUILD_EVENT = 'apex-voice-save-build';
+export const VOICE_APEX_VIBE_CHECK_EVENT = 'apex-master-trigger-vibe-check';
+export const VOICE_TALKIE_RADIO_EVENT = 'apex-talkie-radio-event';
 export const VOICE_COMMAND_STORAGE_KEY = 'apex_voice_command_logs';
 export const VOICE_SETTINGS_STORAGE_KEY = 'apex_voice_settings';
 export const DEFAULT_WAKE_WORD = 'apex';
 
 export const VOICE_COMMAND_SPECS: readonly VoiceCommandSpec[] = [
+  {
+    id: 'apex-vibe-check',
+    label: 'Master Trigger: Apex Vibe Check',
+    description: 'Fires the full Apex vibe check pipeline across ML Core, Phone & AI Hub, Omega Nexus, VibeCheck Lock, and Platform Probes.',
+    category: 'ai-core',
+    phrases: ['apex vibe check', 'apex vibecheck', 'vibe check', 'vibecheck', 'master trigger'],
+    spokenConfirmation: 'Master trigger Apex vibe check engaged. Synchronizing and sealing all systems.',
+    targetMainTab: 'enterprise',
+    targetApexTab: 'framework-network',
+  },
+  {
+    id: 'talkie-standby',
+    label: 'Talkie Radio: Put Everything on Standby',
+    description: 'Places the unified build on armed standby awaiting trigger word or phone call wake.',
+    category: 'operations',
+    phrases: ['put everything on standby', 'enter standby mode', 'go on standby', 'standby mode', 'standby'],
+    spokenConfirmation: 'All systems on standby. Waiting for trigger word or phone call.',
+    targetMainTab: 'enterprise',
+    targetApexTab: 'framework-network',
+  },
+  {
+    id: 'talkie-wake',
+    label: 'Talkie Radio: Wake & Open Radio',
+    description: 'Wakes the build via Talkie Radio and opens the PTT standby bridge.',
+    category: 'operations',
+    phrases: ['talkie radio', 'open talkie', 'apex radio', 'wake up apex', 'wake apex'],
+    spokenConfirmation: 'Talkie Radio active. Build awake and ready on primary dispatch.',
+    targetMainTab: 'enterprise',
+    targetApexTab: 'framework-network',
+  },
   {
     id: 'open-hydra',
     label: 'Open Hydra Fusion Core',

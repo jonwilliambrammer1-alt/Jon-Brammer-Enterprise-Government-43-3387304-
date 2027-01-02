@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { subscribeUnifiedStream } from '../utils/unifiedStreamClient';
 import {
   ArrowUpRight,
   Brain,
@@ -124,9 +125,7 @@ export const OmegaNexusPanel: React.FC<OmegaNexusPanelProps> = ({
 
   useEffect(() => {
     loadStatus();
-    if (typeof EventSource === 'undefined') return;
-    const stream = new EventSource('/api/unified-server/stream');
-    const onOmega = (ev: MessageEvent) => {
+    return subscribeUnifiedStream('omega-nexus', (ev) => {
       try {
         const parsed = JSON.parse(ev.data);
         if (parsed?.nexusName) {
@@ -135,12 +134,7 @@ export const OmegaNexusPanel: React.FC<OmegaNexusPanelProps> = ({
       } catch {
         // Ignore malformed SSE payload
       }
-    };
-    stream.addEventListener('omega-nexus', onOmega);
-    return () => {
-      stream.removeEventListener('omega-nexus', onOmega);
-      stream.close();
-    };
+    });
   }, [loadStatus]);
 
   const handleEvolveAndLock = async () => {

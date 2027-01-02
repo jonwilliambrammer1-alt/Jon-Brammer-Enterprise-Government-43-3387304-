@@ -125,6 +125,8 @@ export const UNIFIED_ROUTE_GROUPS: readonly UnifiedRouteGroup[] = [
   { prefix: '/api/youtube/vibe-check/*', label: 'YouTube Labs VibeCheck AI Coach', category: 'intelligence', transport: 'REST' },
   { prefix: '/api/omega-nexus/*', label: 'Omega Prime 4.5 Nexus & ML Core Engine', category: 'intelligence', transport: 'REST + SSE' },
   { prefix: '/api/phone-ai-hub/*', label: 'Mobile & AI Apps Integration Hub', category: 'integrations', transport: 'REST + SSE' },
+  { prefix: '/api/master-trigger/*', label: 'Master Trigger Word (Apex vibe check)', category: 'gateway', transport: 'REST + SSE' },
+  { prefix: '/api/talkie-radio/*', label: 'Talkie Radio & Standby Gate Bridge', category: 'integrations', transport: 'REST + SSE' },
 ] as const;
 
 export function sanitizePublicOrigin(rawUrl: string | undefined | null): string | null {

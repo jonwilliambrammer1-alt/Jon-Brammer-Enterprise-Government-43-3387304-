@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, Volume2, X } from 'lucide-react';
 import {
   DEFAULT_WAKE_WORD,
+  VOICE_APEX_VIBE_CHECK_EVENT,
+  VOICE_TALKIE_RADIO_EVENT,
   VOICE_COMMAND_EVENT,
   VOICE_COMMAND_STORAGE_KEY,
   VOICE_SAVE_BUILD_EVENT,
@@ -91,6 +93,59 @@ export function dispatchVoiceCommand(
   }
   if (spec.id === 'save-build') {
     window.dispatchEvent(new CustomEvent(VOICE_SAVE_BUILD_EVENT));
+  }
+  if (spec.id === 'apex-vibe-check') {
+    void fetch('/api/master-trigger/fire', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phrase: match.normalizedTranscript || 'Apex vibe check', source: 'voice' }),
+    })
+      .then((res) => res.json().catch(() => null))
+      .then((data) => {
+        window.dispatchEvent(
+          new CustomEvent(VOICE_APEX_VIBE_CHECK_EVENT, {
+            detail: data && data.ok ? data : { phrase: match.normalizedTranscript },
+          })
+        );
+      })
+      .catch(() => {
+        window.dispatchEvent(new CustomEvent(VOICE_APEX_VIBE_CHECK_EVENT));
+      });
+  }
+  if (spec.id === 'talkie-standby') {
+    void fetch('/api/talkie-radio/standby', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: 'Voice command placed all systems on standby.' }),
+    })
+      .then((res) => res.json().catch(() => null))
+      .then((data) => {
+        window.dispatchEvent(
+          new CustomEvent(VOICE_TALKIE_RADIO_EVENT, { detail: data && data.ok ? data : {} })
+        );
+      })
+      .catch(() => {
+        window.dispatchEvent(new CustomEvent(VOICE_TALKIE_RADIO_EVENT));
+      });
+  }
+  if (spec.id === 'talkie-wake') {
+    void fetch('/api/talkie-radio/wake', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source: 'trigger-word',
+        phrase: match.normalizedTranscript || 'Apex radio',
+      }),
+    })
+      .then((res) => res.json().catch(() => null))
+      .then((data) => {
+        window.dispatchEvent(
+          new CustomEvent(VOICE_TALKIE_RADIO_EVENT, { detail: data && data.ok ? data : {} })
+        );
+      })
+      .catch(() => {
+        window.dispatchEvent(new CustomEvent(VOICE_TALKIE_RADIO_EVENT));
+      });
   }
   window.dispatchEvent(
     new CustomEvent(VOICE_COMMAND_EVENT, {

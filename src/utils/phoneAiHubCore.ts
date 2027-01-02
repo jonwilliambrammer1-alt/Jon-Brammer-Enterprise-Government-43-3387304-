@@ -1,4 +1,12 @@
 import { sanitizeLaunchTargetName, DEFAULT_LAUNCH_TARGET_NAME } from './unifiedServerCore';
+import {
+  AI_CATEGORY_LABELS,
+  AI_CATEGORY_ORDER,
+  GLOBAL_AI_APPS_CATALOG,
+  type AiCatalogCategory,
+} from './aiAppsCatalog';
+
+export { AI_CATEGORY_LABELS, AI_CATEGORY_ORDER, type AiCatalogCategory };
 
 export type HubAppKind = 'phone' | 'ai' | 'workspace-ai';
 export type HubAppCategory =
@@ -8,14 +16,14 @@ export type HubAppCategory =
   | 'navigation'
   | 'finance'
   | 'social'
-  | 'assistant'
   | 'creative-ai'
-  | 'dev-ai'
-  | 'workspace-engine';
+  | 'workspace-engine'
+  | AiCatalogCategory;
 
 export interface HubAppEntry {
   id: string;
   name: string;
+  vendor?: string;
   kind: HubAppKind;
   category: HubAppCategory;
   description: string;
@@ -60,18 +68,20 @@ export interface PhoneAiHubSnapshot {
     phoneLinked: number;
     aiTotal: number;
     aiLinked: number;
+    aiVendorCount: number;
     workspaceAiTotal: number;
     workspaceAiLinked: number;
     totalApps: number;
     totalLinked: number;
   };
+  aiCategoryCounts: Record<string, { total: number; linked: number }>;
   combineState: PhoneAiHubCombineState;
   apps: HubAppEntry[];
   canonicalCombinePayload: Record<string, unknown>;
 }
 
-export const PHONE_AI_HUB_NAME = 'Mobile & AI Apps Integration Hub';
-export const PHONE_AI_HUB_VERSION = '1.0.0';
+export const PHONE_AI_HUB_NAME = 'Mobile & Global AI Apps Integration Hub';
+export const PHONE_AI_HUB_VERSION = '2.0.0';
 
 const VALID_CATEGORIES = new Set<HubAppCategory>([
   'communication',
@@ -80,10 +90,9 @@ const VALID_CATEGORIES = new Set<HubAppCategory>([
   'navigation',
   'finance',
   'social',
-  'assistant',
   'creative-ai',
-  'dev-ai',
   'workspace-engine',
+  ...AI_CATEGORY_ORDER,
 ]);
 
 export const BUILT_IN_PHONE_AI_APPS: readonly Omit<HubAppEntry, 'linked'>[] = [
@@ -161,140 +170,8 @@ export const BUILT_IN_PHONE_AI_APPS: readonly Omit<HubAppEntry, 'linked'>[] = [
     addedAt: '2026-01-01T00:00:00.000Z',
   },
 
-  // External AI Apps (safe direct HTTPS launch URLs — user toggles which they use)
-  {
-    id: 'ai-gemini',
-    name: 'Google Gemini',
-    kind: 'ai',
-    category: 'assistant',
-    description: 'Google multimodal AI assistant web and mobile app.',
-    launchUrl: 'https://gemini.google.com/app',
-    capabilities: ['chat', 'multimodal', 'research'],
-    builtIn: true,
-    addedAt: '2026-01-01T00:00:00.000Z',
-  },
-  {
-    id: 'ai-chatgpt',
-    name: 'ChatGPT',
-    kind: 'ai',
-    category: 'assistant',
-    description: 'OpenAI conversational assistant, voice, and canvas.',
-    launchUrl: 'https://chatgpt.com/',
-    capabilities: ['chat', 'voice', 'coding'],
-    builtIn: true,
-    addedAt: '2026-01-01T00:00:00.000Z',
-  },
-  {
-    id: 'ai-claude',
-    name: 'Claude',
-    kind: 'ai',
-    category: 'assistant',
-    description: 'Anthropic reasoning, writing, and coding assistant.',
-    launchUrl: 'https://claude.ai/',
-    capabilities: ['reasoning', 'writing', 'coding'],
-    builtIn: true,
-    addedAt: '2026-01-01T00:00:00.000Z',
-  },
-  {
-    id: 'ai-perplexity',
-    name: 'Perplexity',
-    kind: 'ai',
-    category: 'assistant',
-    description: 'AI answer engine with live cited web search.',
-    launchUrl: 'https://www.perplexity.ai/',
-    promptParam: 'q',
-    capabilities: ['web-search', 'citations', 'research'],
-    builtIn: true,
-    addedAt: '2026-01-01T00:00:00.000Z',
-  },
-  {
-    id: 'ai-copilot',
-    name: 'Microsoft Copilot',
-    kind: 'ai',
-    category: 'assistant',
-    description: 'Microsoft AI assistant across web and productivity tools.',
-    launchUrl: 'https://copilot.microsoft.com/',
-    capabilities: ['chat', 'productivity', 'search'],
-    builtIn: true,
-    addedAt: '2026-01-01T00:00:00.000Z',
-  },
-  {
-    id: 'ai-notebooklm',
-    name: 'NotebookLM',
-    kind: 'ai',
-    category: 'assistant',
-    description: 'Source-grounded AI research notebooks and audio overviews.',
-    launchUrl: 'https://notebooklm.google.com/',
-    capabilities: ['notes', 'rag', 'audio'],
-    builtIn: true,
-    addedAt: '2026-01-01T00:00:00.000Z',
-  },
-  {
-    id: 'ai-grok',
-    name: 'Grok',
-    kind: 'ai',
-    category: 'assistant',
-    description: 'xAI real-time conversational AI assistant.',
-    launchUrl: 'https://grok.com/',
-    capabilities: ['chat', 'realtime'],
-    builtIn: true,
-    addedAt: '2026-01-01T00:00:00.000Z',
-  },
-  {
-    id: 'ai-poe',
-    name: 'Poe',
-    kind: 'ai',
-    category: 'assistant',
-    description: 'Multi-model AI hub for switching between bots and models.',
-    launchUrl: 'https://poe.com/',
-    capabilities: ['multi-model', 'bots'],
-    builtIn: true,
-    addedAt: '2026-01-01T00:00:00.000Z',
-  },
-  {
-    id: 'ai-huggingface',
-    name: 'Hugging Face',
-    kind: 'ai',
-    category: 'dev-ai',
-    description: 'Open-source models, datasets, and ML Spaces.',
-    launchUrl: 'https://huggingface.co/',
-    capabilities: ['open-models', 'datasets', 'spaces'],
-    builtIn: true,
-    addedAt: '2026-01-01T00:00:00.000Z',
-  },
-  {
-    id: 'ai-github-copilot',
-    name: 'GitHub Copilot',
-    kind: 'ai',
-    category: 'dev-ai',
-    description: 'AI code completion and repository workflow assistant.',
-    launchUrl: 'https://github.com/features/copilot',
-    capabilities: ['code-gen', 'pr-review'],
-    builtIn: true,
-    addedAt: '2026-01-01T00:00:00.000Z',
-  },
-  {
-    id: 'ai-replit',
-    name: 'Replit',
-    kind: 'ai',
-    category: 'dev-ai',
-    description: 'Cloud IDE and mobile app builder with AI agent tools.',
-    launchUrl: 'https://replit.com/',
-    capabilities: ['cloud-ide', 'deploy'],
-    builtIn: true,
-    addedAt: '2026-01-01T00:00:00.000Z',
-  },
-  {
-    id: 'ai-midjourney',
-    name: 'Midjourney',
-    kind: 'ai',
-    category: 'creative-ai',
-    description: 'Generative visual image creation platform.',
-    launchUrl: 'https://www.midjourney.com/',
-    capabilities: ['image-gen', 'creative'],
-    builtIn: true,
-    addedAt: '2026-01-01T00:00:00.000Z',
-  },
+  // Global AI Apps Ecosystem (Google AI through newest AI app builders)
+  ...GLOBAL_AI_APPS_CATALOG,
 
   // Common Phone Apps (user toggles whichever are installed on their device)
   {
@@ -475,6 +352,18 @@ export const BUILT_IN_PHONE_AI_APPS: readonly Omit<HubAppEntry, 'linked'>[] = [
     builtIn: true,
     addedAt: '2026-01-01T00:00:00.000Z',
   },
+  {
+    id: 'ph-talkie-radio',
+    name: 'Talkie Radio',
+    kind: 'phone',
+    category: 'communication',
+    description: 'Push-to-talk walkie-talkie phone app merged with the build standby gate & wake bridge.',
+    launchUrl: 'https://play.google.com/store/apps/details?id=com.wagner.talkie',
+    capabilities: ['ptt-radio', 'standby-gate', 'voice-wake', 'call-wake'],
+    builtIn: true,
+    linkedTab: 'framework-network',
+    addedAt: '2026-01-01T00:00:00.000Z',
+  },
 ];
 
 export const DEFAULT_LINKED_APP_IDS: readonly string[] = [
@@ -485,13 +374,20 @@ export const DEFAULT_LINKED_APP_IDS: readonly string[] = [
   'ws-ai-burn-notice',
   'ws-ai-hyper-ml',
   'ai-gemini',
+  'ai-google-aistudio',
+  'ai-notebooklm',
   'ai-chatgpt',
   'ai-claude',
   'ai-perplexity',
+  'ai-lovable',
+  'ai-bolt-new',
+  'ai-v0',
+  'ai-cursor',
   'ph-youtube',
   'ph-gmail',
   'ph-google-drive',
   'ph-github',
+  'ph-talkie-radio',
 ];
 
 function cleanText(raw: unknown, maxLen: number): string {
@@ -643,8 +539,13 @@ export function buildUnifiedAiPromptHandoff(options: {
 }): string {
   const prompt = cleanText(options.userPrompt, 1200) || 'Summarize next steps across my unified workspace.';
   const target = sanitizeLaunchTargetName(options.targetName || DEFAULT_LAUNCH_TARGET_NAME);
-  const phones = options.linkedPhoneNames.slice(0, 12).join(', ') || 'none selected';
-  const ais = options.linkedAiNames.slice(0, 12).join(', ') || 'none selected';
+  const formatList = (items: string[]) => {
+    if (items.length === 0) return 'none selected';
+    if (items.length <= 12) return items.join(', ');
+    return `${items.slice(0, 12).join(', ')} (+${items.length - 12} more)`;
+  };
+  const phones = formatList(options.linkedPhoneNames);
+  const ais = formatList(options.linkedAiNames);
   return [
     `[OMEGA PRIME 4.5 NEXUS — UNIFIED CONTEXT]`,
     `Target: ${target}`,
@@ -701,6 +602,19 @@ export function evaluatePhoneAiHubSnapshot(options: {
   const aiLinked = aiApps.filter((a) => a.linked).length;
   const wsAiLinked = wsAiApps.filter((a) => a.linked).length;
 
+  const vendorSet = new Set<string>();
+  const aiCategoryCounts: Record<string, { total: number; linked: number }> = {};
+  for (const cat of AI_CATEGORY_ORDER) {
+    aiCategoryCounts[cat] = { total: 0, linked: 0 };
+  }
+  for (const app of aiApps) {
+    if (app.vendor) vendorSet.add(app.vendor);
+    const bucket = aiCategoryCounts[app.category] ?? { total: 0, linked: 0 };
+    bucket.total += 1;
+    if (app.linked) bucket.linked += 1;
+    aiCategoryCounts[app.category] = bucket;
+  }
+
   const canonicalCombinePayload = {
     hubName: PHONE_AI_HUB_NAME,
     version: PHONE_AI_HUB_VERSION,
@@ -712,6 +626,7 @@ export function evaluatePhoneAiHubSnapshot(options: {
     phoneLinked,
     aiLinked,
     wsAiLinked,
+    aiVendorCount: vendorSet.size,
   };
 
   const combineState: PhoneAiHubCombineState = {
@@ -736,18 +651,46 @@ export function evaluatePhoneAiHubSnapshot(options: {
       phoneLinked,
       aiTotal: aiApps.length,
       aiLinked,
+      aiVendorCount: vendorSet.size,
       workspaceAiTotal: wsAiApps.length,
       workspaceAiLinked: wsAiLinked,
       totalApps: apps.length,
       totalLinked: phoneLinked + aiLinked + wsAiLinked,
     },
+    aiCategoryCounts,
     combineState,
     apps,
     canonicalCombinePayload,
   };
 }
 
+export function filterHubApps(
+  apps: readonly HubAppEntry[],
+  options: {
+    view?: 'all' | 'phone' | 'ai' | 'workspace-ai' | 'linked';
+    category?: string;
+    query?: string;
+  }
+): HubAppEntry[] {
+  const view = options.view ?? 'all';
+  const category = options.category && options.category !== 'all' ? options.category : null;
+  const q = (options.query ?? '').trim().toLowerCase();
+
+  return apps.filter((app) => {
+    if (view === 'linked' && !app.linked) return false;
+    if ((view === 'phone' || view === 'ai' || view === 'workspace-ai') && app.kind !== view) {
+      return false;
+    }
+    if (category && app.category !== category) return false;
+    if (q) {
+      const hay = `${app.name} ${app.vendor ?? ''} ${app.category} ${app.description} ${app.capabilities.join(' ')}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
 export function buildPhoneAiHubContextLine(snapshot: PhoneAiHubSnapshot): string {
   const seal = snapshot.combineState.combined ? `COMBINED#${snapshot.combineState.digestShort}` : 'UNSEALED';
-  return `PhoneAiHub: phone=${snapshot.counts.phoneLinked}/${snapshot.counts.phoneTotal} ai=${snapshot.counts.aiLinked}/${snapshot.counts.aiTotal} wsAI=${snapshot.counts.workspaceAiLinked}/${snapshot.counts.workspaceAiTotal} ${seal}.`;
+  return `PhoneAiHub: phone=${snapshot.counts.phoneLinked}/${snapshot.counts.phoneTotal} ai=${snapshot.counts.aiLinked}/${snapshot.counts.aiTotal}(${snapshot.counts.aiVendorCount}vendors) wsAI=${snapshot.counts.workspaceAiLinked}/${snapshot.counts.workspaceAiTotal} ${seal}.`;
 }

@@ -282,6 +282,33 @@ import {
   type PhoneAiHubCombineState,
   type PhoneAiHubSnapshot,
 } from './src/utils/phoneAiHubCore.ts';
+import {
+  MASTER_TRIGGER_PHRASE,
+  buildCanonicalTriggerDigestPayload,
+  buildMasterTriggerContextLine,
+  evaluateMasterTriggerSnapshot,
+  isMasterTriggerMatch,
+  sanitizeMasterTriggerSource,
+  type MasterTriggerExecutionRecord,
+  type MasterTriggerSnapshot,
+  type MasterTriggerStepResult,
+} from './src/utils/masterTriggerCore.ts';
+import {
+  DEFAULT_STANDBY_PHONE,
+  TALKIE_CHANNELS,
+  buildTalkieRadioContextLine,
+  createInitialTalkieRadioState,
+  evaluateTalkieRadioSnapshot,
+  isTalkieWakePhrase,
+  sanitizeChannelId,
+  sanitizeRadioMessage,
+  sanitizeStandbyPhone,
+  sanitizeWakeSource,
+  type TalkieRadioSnapshot,
+  type TalkieRadioState,
+  type TalkieTransmission,
+  type TalkieWakeSource,
+} from './src/utils/talkieRadioCore.ts';
 
 let getActiveMultiAgentContext: () => string = () =>
   'Multi-agent ML and networking mesh initializing.';
@@ -5652,6 +5679,187 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
     }
   }
 
+  const masterTriggerStateFilePath = path.join(vaultDir, 'master-trigger-state.json');
+  const masterTriggerHistory: MasterTriggerExecutionRecord[] = [];
+  let masterTriggerTotalRuns = 0;
+
+  try {
+    if (fs.existsSync(masterTriggerStateFilePath)) {
+      const saved = JSON.parse(fs.readFileSync(masterTriggerStateFilePath, 'utf8'));
+      if (saved && typeof saved === 'object') {
+        if (Array.isArray(saved.history)) {
+          for (const item of saved.history.slice(-12)) {
+            if (item && typeof item.id === 'string' && typeof item.digestShort === 'string') {
+              masterTriggerHistory.push(item as MasterTriggerExecutionRecord);
+            }
+          }
+        }
+        if (typeof saved.totalRuns === 'number' && Number.isFinite(saved.totalRuns)) {
+          masterTriggerTotalRuns = Math.max(masterTriggerHistory.length, Math.floor(saved.totalRuns));
+        }
+      }
+    }
+  } catch {
+    // Keep clean default Master Trigger state
+  }
+
+  function persistMasterTriggerState(): void {
+    try {
+      fs.mkdirSync(vaultDir, { recursive: true });
+      const resolvedVault = path.resolve(vaultDir);
+      const resolvedTarget = path.resolve(masterTriggerStateFilePath);
+      if (!resolvedTarget.startsWith(resolvedVault + path.sep)) return;
+      const tmpPath = `${resolvedTarget}.tmp`;
+      fs.writeFileSync(
+        tmpPath,
+        JSON.stringify(
+          {
+            masterPhrase: MASTER_TRIGGER_PHRASE,
+            totalRuns: masterTriggerTotalRuns,
+            history: masterTriggerHistory.slice(-12),
+          },
+          null,
+          2
+        ),
+        'utf8'
+      );
+      fs.renameSync(tmpPath, resolvedTarget);
+    } catch {
+      // Non-fatal persistence error
+    }
+  }
+
+  const talkieRadioStateFilePath = path.join(vaultDir, 'talkie-radio-state.json');
+  let talkieRadioState: TalkieRadioState = createInitialTalkieRadioState();
+
+  try {
+    if (fs.existsSync(talkieRadioStateFilePath)) {
+      const saved = JSON.parse(fs.readFileSync(talkieRadioStateFilePath, 'utf8'));
+      if (saved && typeof saved === 'object') {
+        talkieRadioState = {
+          mode:
+            saved.mode === 'active' || saved.mode === 'call-override' || saved.mode === 'standby'
+              ? saved.mode
+              : 'standby',
+          activeChannelId: sanitizeChannelId(saved.activeChannelId),
+          standbyPhone: sanitizeStandbyPhone(saved.standbyPhone ?? DEFAULT_STANDBY_PHONE),
+          standbySince: typeof saved.standbySince === 'string' ? saved.standbySince : null,
+          lastWakeAt: typeof saved.lastWakeAt === 'string' ? saved.lastWakeAt : null,
+          lastWakeSource:
+            typeof saved.lastWakeSource === 'string'
+              ? sanitizeWakeSource(saved.lastWakeSource)
+              : null,
+          lastWakeDetail:
+            typeof saved.lastWakeDetail === 'string'
+              ? sanitizeRadioMessage(saved.lastWakeDetail, 200)
+              : 'Armed on standby — waiting for trigger word or phone call.',
+          wakeCount:
+            typeof saved.wakeCount === 'number' && Number.isFinite(saved.wakeCount)
+              ? Math.max(0, Math.floor(saved.wakeCount))
+              : 0,
+          transmissionCount:
+            typeof saved.transmissionCount === 'number' && Number.isFinite(saved.transmissionCount)
+              ? Math.max(0, Math.floor(saved.transmissionCount))
+              : 0,
+          transmissions: Array.isArray(saved.transmissions)
+            ? saved.transmissions
+                .filter((m: any) => m && typeof m.message === 'string')
+                .slice(-40)
+                .map((m: any) => ({
+                  id: typeof m.id === 'string' ? m.id.slice(0, 48) : `tr-${Date.now().toString(36)}`,
+                  channelId: sanitizeChannelId(m.channelId),
+                  channelCode:
+                    TALKIE_CHANNELS.find((c) => c.id === sanitizeChannelId(m.channelId))?.code ??
+                    'CH-01',
+                  sender: sanitizeRadioMessage(m.sender || 'Operator', 40) || 'Operator',
+                  source: sanitizeWakeSource(m.source),
+                  message: sanitizeRadioMessage(m.message, 280),
+                  timestamp: typeof m.timestamp === 'string' ? m.timestamp : new Date().toISOString(),
+                  wokeSystem: Boolean(m.wokeSystem),
+                }))
+            : [],
+        };
+      }
+    }
+  } catch {
+    // Keep clean initial Talkie Radio standby state
+  }
+
+  function persistTalkieRadioState(): void {
+    try {
+      fs.mkdirSync(vaultDir, { recursive: true });
+      const resolvedVault = path.resolve(vaultDir);
+      const resolvedTarget = path.resolve(talkieRadioStateFilePath);
+      if (!resolvedTarget.startsWith(resolvedVault + path.sep)) return;
+      const tmpPath = `${resolvedTarget}.tmp`;
+      fs.writeFileSync(
+        tmpPath,
+        JSON.stringify(
+          {
+            ...talkieRadioState,
+            transmissions: talkieRadioState.transmissions.slice(-40),
+          },
+          null,
+          2
+        ),
+        'utf8'
+      );
+      fs.renameSync(tmpPath, resolvedTarget);
+    } catch {
+      // Non-fatal persistence error
+    }
+  }
+
+  function appendTalkieTransmission(entry: {
+    channelId?: TalkieRadioState['activeChannelId'];
+    sender: string;
+    source: TalkieWakeSource;
+    message: string;
+    wokeSystem?: boolean;
+  }): TalkieTransmission {
+    const channelId = sanitizeChannelId(entry.channelId ?? talkieRadioState.activeChannelId);
+    const channel = TALKIE_CHANNELS.find((c) => c.id === channelId) ?? TALKIE_CHANNELS[0];
+    const tx: TalkieTransmission = {
+      id: `tr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      channelId,
+      channelCode: channel.code,
+      sender: sanitizeRadioMessage(entry.sender, 40) || 'Operator',
+      source: entry.source,
+      message: sanitizeRadioMessage(entry.message, 280),
+      timestamp: new Date().toISOString(),
+      ...(entry.wokeSystem ? { wokeSystem: true } : {}),
+    };
+    talkieRadioState.transmissions.push(tx);
+    if (talkieRadioState.transmissions.length > 40) talkieRadioState.transmissions.shift();
+    talkieRadioState.transmissionCount += 1;
+    return tx;
+  }
+
+  function ensureTalkieRadioMergedIntoHub(): void {
+    phoneAiLinkedBuiltInIds.add('ph-talkie-radio');
+    persistPhoneAiHubState();
+    const bridge = sanitizeExternalProjectInput(
+      {
+        name: 'Talkie Radio Standby Bridge',
+        sourceType: 'manifest-json',
+        category: 'comms',
+        description: `Push-to-talk phone radio merged with build standby gate (${talkieRadioState.standbyPhone}). Wakes on trigger word or phone call.`,
+        capabilities: ['ptt-radio', 'standby-gate', 'voice-wake', 'call-wake'],
+        metadataSummary: `Mode: ${talkieRadioState.mode.toUpperCase()} · Channel: ${talkieRadioState.activeChannelId} · Wakes: ${talkieRadioState.wakeCount}`,
+        verifiedVia: 'Talkie Radio Standby Bridge',
+        status: 'locked',
+      },
+      new Date().toISOString(),
+      'ext-talkie-radio-bridge'
+    );
+    if (bridge.ok) {
+      const idx = omegaExternalProjects.findIndex((p) => p.id === 'ext-talkie-radio-bridge');
+      if (idx >= 0) omegaExternalProjects[idx] = bridge.entry;
+      else omegaExternalProjects.push(bridge.entry);
+      persistOmegaNexusState();
+    }
+  }
+
   function sanitizeHttpsThumb(raw: unknown, fallback?: string): string | undefined {
     if (typeof raw === 'string' && /^https:\/\/(i\.ytimg\.com|yt3\.ggpht\.com|img\.youtube\.com|i9\.ytimg\.com)\//i.test(raw.trim())) {
       return raw.trim().slice(0, 320);
@@ -6150,6 +6358,28 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
         linkedTab: 'framework-network',
         realtimeStream: '/api/unified-server/stream',
       },
+      {
+        id: 'srv-master-trigger',
+        name: 'Master Trigger Word (Apex vibe check)',
+        group: 'gateway',
+        apiPrefix: '/api/master-trigger/*',
+        protocol: 'Voice / Typed / REST Orchestrator',
+        status: masterTriggerHistory.length > 0 ? 'online' : 'configured',
+        detail: `${masterTriggerHistory.length > 0 ? `Last #${masterTriggerHistory[masterTriggerHistory.length - 1].digestShort}` : 'Armed'} · "${MASTER_TRIGGER_PHRASE}" · ${masterTriggerTotalRuns} run(s)`,
+        linkedTab: 'framework-network',
+        realtimeStream: '/api/unified-server/stream',
+      },
+      {
+        id: 'srv-talkie-radio',
+        name: 'Talkie Radio & Standby Gate',
+        group: 'integrations',
+        apiPrefix: '/api/talkie-radio/*',
+        protocol: 'PTT / Trigger-Word / Call Wake',
+        status: 'online',
+        detail: `${talkieRadioState.mode === 'standby' ? 'STANDBY (armed)' : talkieRadioState.mode === 'call-override' ? 'CALL OVERRIDE' : 'ACTIVE'} · ${talkieRadioState.standbyPhone} · ${talkieRadioState.wakeCount} wake(s)`,
+        linkedTab: 'framework-network',
+        realtimeStream: '/api/unified-server/stream',
+      },
     ];
   }
 
@@ -6334,6 +6564,21 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
     });
   }
 
+  function getMasterTriggerSnapshot(): MasterTriggerSnapshot {
+    return evaluateMasterTriggerSnapshot({
+      history: masterTriggerHistory,
+      totalRuns: masterTriggerTotalRuns,
+      targetName: sanitizeLaunchTargetName(platformActivationState.targetName || serverLaunchState.targetName),
+    });
+  }
+
+  function getTalkieRadioSnapshot(): TalkieRadioSnapshot {
+    return evaluateTalkieRadioSnapshot({
+      state: talkieRadioState,
+      targetName: sanitizeLaunchTargetName(platformActivationState.targetName || serverLaunchState.targetName),
+    });
+  }
+
   getActiveMultiAgentContext = () => {
     const burnSnap = getBurnNoticeAiSnapshot();
     const unifiedSnap = getUnifiedServerSnapshot();
@@ -6342,7 +6587,9 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
     const platformSnap = getPlatformSnapshot();
     const omegaSnap = getOmegaNexusSnapshot();
     const phoneAiSnap = getPhoneAiHubSnapshot();
-    return `${multiAgentSupervisor.getAiContextSummary()} ${buildConnectivityContextLine(lastConnectivitySnapshot)} ${buildBurnNoticeAiContextLine(burnSnap.metrics)} ${buildUnifiedServerContextLine(unifiedSnap)} ${buildAiRiseContextLine(aiRiseSnap)} ${buildVibeCheckContextLine(vibeSnap)} ${buildPlatformContextLine(platformSnap)} ${buildOmegaNexusContextLine(omegaSnap)} ${buildPhoneAiHubContextLine(phoneAiSnap)}`;
+    const masterSnap = getMasterTriggerSnapshot();
+    const talkieSnap = getTalkieRadioSnapshot();
+    return `${multiAgentSupervisor.getAiContextSummary()} ${buildConnectivityContextLine(lastConnectivitySnapshot)} ${buildBurnNoticeAiContextLine(burnSnap.metrics)} ${buildUnifiedServerContextLine(unifiedSnap)} ${buildAiRiseContextLine(aiRiseSnap)} ${buildVibeCheckContextLine(vibeSnap)} ${buildPlatformContextLine(platformSnap)} ${buildOmegaNexusContextLine(omegaSnap)} ${buildPhoneAiHubContextLine(phoneAiSnap)} ${buildMasterTriggerContextLine(masterSnap)} ${buildTalkieRadioContextLine(talkieSnap)}`;
   };
 
   app.get('/api/multi-agents/status', (_req, res) => {
@@ -7255,6 +7502,28 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
       detail: `${phoneAiSnap.counts.phoneLinked} phone · ${phoneAiSnap.counts.aiLinked} AI · ${phoneAiSnap.counts.workspaceAiLinked} build AI · ${phoneAiSnap.combineState.combined ? `#${phoneAiSnap.combineState.digestShort}` : 'ready'}`,
     });
 
+    const t8 = performance.now();
+    const masterSnap = getMasterTriggerSnapshot();
+    checks.push({
+      id: 'probe-master-trigger',
+      label: 'Master Trigger Word',
+      path: '/api/master-trigger/status',
+      status: masterSnap.status === 'degraded' ? 'degraded' : 'pass',
+      latencyMs: Math.max(0.1, Math.round((performance.now() - t8) * 10) / 10),
+      detail: `"${masterSnap.masterPhrase}" · ${masterSnap.status} · ${masterSnap.totalRuns} run(s)`,
+    });
+
+    const t9 = performance.now();
+    const talkieSnap = getTalkieRadioSnapshot();
+    checks.push({
+      id: 'probe-talkie-radio',
+      label: 'Talkie Radio Standby Gate',
+      path: '/api/talkie-radio/status',
+      status: 'pass',
+      latencyMs: Math.max(0.1, Math.round((performance.now() - t9) * 10) / 10),
+      detail: `${talkieSnap.mode} · ${talkieSnap.activeChannel.code} · ${talkieSnap.standbyPhone} · ${talkieSnap.wakeCount} wake(s)`,
+    });
+
     const passed = checks.filter((c) => c.status === 'pass').length;
     res.json({
       ok: true,
@@ -8133,6 +8402,48 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
     res.json({ ok: true, hub, unifiedServer });
   });
 
+  app.post('/api/phone-ai-hub/bulk-toggle', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const scope = typeof req.body?.scope === 'string' ? req.body.scope.trim() : '';
+    const category = typeof req.body?.category === 'string' ? req.body.category.trim() : '';
+    const linked = Boolean(req.body?.linked);
+    if (scope !== 'all-ai' && scope !== 'category' && scope !== 'all') {
+      res.status(400).json({ ok: false, error: 'Invalid scope. Use all-ai, category, or all.' });
+      return;
+    }
+    if (scope === 'category' && !category) {
+      res.status(400).json({ ok: false, error: 'Missing category for category bulk toggle.' });
+      return;
+    }
+    let updatedCount = 0;
+    for (const appItem of BUILT_IN_PHONE_AI_APPS) {
+      if (appItem.kind === 'workspace-ai') continue;
+      const matches =
+        scope === 'all' ||
+        (scope === 'all-ai' && appItem.kind === 'ai') ||
+        (scope === 'category' && appItem.category === category);
+      if (!matches) continue;
+      if (linked) phoneAiLinkedBuiltInIds.add(appItem.id);
+      else phoneAiLinkedBuiltInIds.delete(appItem.id);
+      updatedCount += 1;
+    }
+    for (const cust of phoneAiCustomApps) {
+      const matches =
+        scope === 'all' ||
+        (scope === 'all-ai' && cust.kind === 'ai') ||
+        (scope === 'category' && cust.category === category);
+      if (!matches) continue;
+      cust.linked = linked;
+      updatedCount += 1;
+    }
+    persistPhoneAiHubState();
+    const hub = getPhoneAiHubSnapshot();
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('phone-ai-hub', hub);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+    res.json({ ok: true, updatedCount, linked, hub, unifiedServer });
+  });
+
   app.post('/api/phone-ai-hub/apps/add', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (phoneAiCustomApps.length >= 80) {
@@ -8284,6 +8595,418 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
       platform,
       unifiedServer,
     });
+  });
+
+  // Master Trigger Word ("Apex vibe check") Orchestrator Routes
+  app.get('/api/master-trigger/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      masterTrigger: getMasterTriggerSnapshot(),
+    });
+  });
+
+  app.post('/api/master-trigger/fire', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body || {};
+    const rawPhrase = typeof body.phrase === 'string' ? body.phrase : '';
+    const source = sanitizeMasterTriggerSource(body.source);
+
+    if (!isMasterTriggerMatch(rawPhrase)) {
+      res.status(400).json({
+        ok: false,
+        error: `Trigger word did not match. Say or type "${MASTER_TRIGGER_PHRASE}".`,
+      });
+      return;
+    }
+
+    const startedMs = performance.now();
+    const targetName = sanitizeLaunchTargetName(
+      platformActivationState.targetName || serverLaunchState.targetName
+    );
+    const steps: MasterTriggerStepResult[] = [];
+
+    // 1. Live Connectivity & ML Mesh Activation
+    const s1 = performance.now();
+    let activated: Awaited<ReturnType<typeof executeConnectAndActivateMl>> | null = null;
+    try {
+      activated = await executeConnectAndActivateMl();
+      const onlineCount = activated.connectivity.onlineCount + activated.connectivity.configuredCount;
+      steps.push({
+        id: 'connectivity-ml',
+        label: 'Connectivity & ML Mesh',
+        status: activated.connectivity.reachabilityPct >= 50 ? 'pass' : 'degraded',
+        latencyMs: Math.max(0.1, Math.round((performance.now() - s1) * 10) / 10),
+        detail: `${onlineCount}/${activated.connectivity.totalConnectors} online (${activated.connectivity.reachabilityPct}%) · ML Gen ${activated.multiAgent.state.learning?.learningGeneration ?? 0}`,
+      });
+    } catch {
+      steps.push({
+        id: 'connectivity-ml',
+        label: 'Connectivity & ML Mesh',
+        status: 'degraded',
+        latencyMs: Math.max(0.1, Math.round((performance.now() - s1) * 10) / 10),
+        detail: 'Used cached connectivity state',
+      });
+    }
+
+    // 2. Mobile & AI Apps Hub Combine
+    const s2 = performance.now();
+    const preHub = getPhoneAiHubSnapshot();
+    const hubDigest = crypto
+      .createHash('sha256')
+      .update(JSON.stringify(preHub.canonicalCombinePayload))
+      .digest('hex');
+    const hubShort = hubDigest.slice(0, 8);
+    phoneAiCombineState = {
+      combined: true,
+      digestSha256: hubDigest,
+      digestShort: hubShort,
+      combinedAt: new Date().toISOString(),
+      combineCount: (phoneAiCombineState?.combineCount ?? 0) + 1,
+      targetName,
+      linkedPhoneCount: preHub.counts.phoneLinked,
+      linkedAiCount: preHub.counts.aiLinked,
+      linkedWorkspaceAiCount: preHub.counts.workspaceAiLinked,
+    };
+    persistPhoneAiHubState();
+    const linkedPhoneNames = preHub.apps.filter((a) => a.kind === 'phone' && a.linked).map((a) => a.name);
+    const linkedAiNames = preHub.apps.filter((a) => a.kind === 'ai' && a.linked).map((a) => a.name);
+    const bridgeRes = sanitizeExternalProjectInput(
+      {
+        name: 'Mobile & AI Apps Hub Bridge',
+        sourceType: 'manifest-json',
+        category: 'comms',
+        description: `Combined ${preHub.counts.phoneLinked} phone apps, ${preHub.counts.aiLinked} external AI apps, and ${preHub.counts.workspaceAiLinked} workspace AI engines (digest #${hubShort}).`,
+        capabilities: ['phone-apps', 'ai-apps', 'prompt-handoff'],
+        metadataSummary: `Phone: ${linkedPhoneNames.slice(0, 4).join(', ')}${linkedPhoneNames.length > 4 ? ` +${linkedPhoneNames.length - 4}` : ''} · AI: ${linkedAiNames.slice(0, 4).join(', ')}`,
+        verifiedVia: 'Apex vibe check',
+        status: 'locked',
+      },
+      new Date().toISOString(),
+      'ext-phone-ai-apps-hub'
+    );
+    if (bridgeRes.ok) {
+      const idx = omegaExternalProjects.findIndex((p) => p.id === 'ext-phone-ai-apps-hub');
+      if (idx >= 0) omegaExternalProjects[idx] = bridgeRes.entry;
+      else omegaExternalProjects.push(bridgeRes.entry);
+    }
+    steps.push({
+      id: 'phone-ai-combine',
+      label: 'Phone & AI Apps Hub',
+      status: 'pass',
+      latencyMs: Math.max(0.1, Math.round((performance.now() - s2) * 10) / 10),
+      detail: `${preHub.counts.phoneLinked} phone · ${preHub.counts.aiLinked} AI · ${preHub.counts.workspaceAiLinked} build AI · #${hubShort}`,
+    });
+
+    // 3. Omega Prime 4.5 Nexus ML Core Evolve & SHA-256 Lock
+    const s3 = performance.now();
+    const omegaSignals = buildOmegaNexusSignals(req);
+    omegaMlState = runOmegaMlEvolutionStep(
+      omegaMlState,
+      getOmegaNexusSnapshot(req).projects,
+      omegaSignals,
+      new Date().toISOString()
+    );
+    const nexus = computeAndStoreOmegaNexusLock(req);
+    steps.push({
+      id: 'omega-nexus-evolve',
+      label: 'Omega Prime 4.5 Nexus',
+      status: nexus.nexusReadinessScore >= 80 ? 'pass' : 'degraded',
+      latencyMs: Math.max(0.1, Math.round((performance.now() - s3) * 10) / 10),
+      detail: `${nexus.stage.label} · ${nexus.nexusReadinessScore}/100 · Epoch ${omegaMlState.epoch} · #${nexus.lockState.digestShort}`,
+    });
+
+    // 4. Build-One <-> YouTube VibeCheck Lock-In
+    const s4 = performance.now();
+    const vibeLock = computeAndStoreBuildOneLock({
+      req,
+      targetName,
+      incrementLockCount: true,
+    });
+    const vibeSnap = getVibeCheckSnapshot();
+    steps.push({
+      id: 'vibecheck-lock',
+      label: 'YouTube VibeCheck Lock',
+      status: vibeLock.locked ? 'pass' : 'degraded',
+      latencyMs: Math.max(0.1, Math.round((performance.now() - s4) * 10) / 10),
+      detail: `Sealed #${vibeLock.digestShort} · ${vibeSnap.youtubeDirectLink?.connected ? `YT ${vibeSnap.youtubeDirectLink.targetType} linked` : 'ready'}`,
+    });
+
+    // 5. SHA-256 Core Module Baseline Integrity Check
+    const s5 = performance.now();
+    const fwSnap = frameworkNetwork.verify(false);
+    steps.push({
+      id: 'integrity-check',
+      label: 'SHA-256 Core Baseline',
+      status: fwSnap.driftCount === 0 && fwSnap.missingCount === 0 ? 'pass' : 'degraded',
+      latencyMs: Math.max(0.1, Math.round((performance.now() - s5) * 10) / 10),
+      detail: `${fwSnap.verifiedCount}/${fwSnap.totalFilesChecked} verified · ${fwSnap.driftCount} changed`,
+    });
+
+    // 6. Platform Health & Chains Check
+    const s6 = performance.now();
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    const burnSnap = getBurnNoticeAiSnapshot();
+    const chainsValid = burnSnap.metrics.internal.chainValid && burnSnap.metrics.agency.chainValid;
+    const platformOk = unifiedServer.posture === 'online' && chainsValid;
+    steps.push({
+      id: 'platform-probes',
+      label: 'Platform & Ledger Chains',
+      status: platformOk ? 'pass' : 'degraded',
+      latencyMs: Math.max(0.1, Math.round((performance.now() - s6) * 10) / 10),
+      detail: `${unifiedServer.servicesOnline}/${unifiedServer.servicesTotal} subsystems · score ${unifiedServer.readinessScore}/100 · chains ${chainsValid ? 'valid' : 'check'}`,
+    });
+
+    const triggeredAt = new Date().toISOString();
+    const passedSteps = steps.filter((st) => st.status === 'pass').length;
+    const overallStatus: 'pass' | 'degraded' = passedSteps === steps.length ? 'pass' : 'degraded';
+    const digestSha256 = crypto
+      .createHash('sha256')
+      .update(
+        JSON.stringify(
+          buildCanonicalTriggerDigestPayload({
+            phrase: MASTER_TRIGGER_PHRASE,
+            source,
+            targetName,
+            steps,
+            triggeredAt,
+          })
+        )
+      )
+      .digest('hex');
+    const digestShort = digestSha256.slice(0, 8);
+    const totalLatencyMs = Math.max(0.1, Math.round((performance.now() - startedMs) * 10) / 10);
+
+    const record: MasterTriggerExecutionRecord = {
+      id: `mt-${Date.now().toString(36)}`,
+      phrase: MASTER_TRIGGER_PHRASE,
+      source,
+      triggeredAt,
+      targetName,
+      overallStatus,
+      passedSteps,
+      totalSteps: steps.length,
+      totalLatencyMs,
+      digestSha256,
+      digestShort,
+      summary: `"${MASTER_TRIGGER_PHRASE}" ${overallStatus.toUpperCase()} (${passedSteps}/${steps.length} stages, ${totalLatencyMs}ms) · Nexus #${nexus.lockState.digestShort} · VibeCheck #${vibeLock.digestShort} · Hub #${hubShort}.`,
+      steps,
+    };
+
+    masterTriggerHistory.push(record);
+    if (masterTriggerHistory.length > 12) masterTriggerHistory.shift();
+    masterTriggerTotalRuns += 1;
+    persistMasterTriggerState();
+
+    // Wake Talkie Radio Standby Gate whenever Master Trigger Word fires
+    const wokeFromStandby = talkieRadioState.mode === 'standby';
+    talkieRadioState.mode = 'active';
+    talkieRadioState.lastWakeAt = triggeredAt;
+    talkieRadioState.lastWakeSource = 'trigger-word';
+    talkieRadioState.lastWakeDetail = `Woke via "${MASTER_TRIGGER_PHRASE}" (${source}) · #${digestShort}`;
+    talkieRadioState.wakeCount += 1;
+    appendTalkieTransmission({
+      sender: 'Master Trigger',
+      source: 'trigger-word',
+      message: `${wokeFromStandby ? 'Woke build from STANDBY' : 'Confirmed ACTIVE'} via "${MASTER_TRIGGER_PHRASE}" (#${digestShort}).`,
+      wokeSystem: wokeFromStandby,
+    });
+    ensureTalkieRadioMergedIntoHub();
+    persistTalkieRadioState();
+    const talkieRadio = getTalkieRadioSnapshot();
+
+    const masterTrigger = getMasterTriggerSnapshot();
+    const hub = getPhoneAiHubSnapshot();
+    const platform = getPlatformSnapshot(req);
+    const aiRise = getAiRiseSnapshot(req);
+
+    broadcastUnifiedServerEvent('talkie-radio', talkieRadio);
+    broadcastUnifiedServerEvent('master-trigger', masterTrigger);
+    broadcastUnifiedServerEvent('phone-ai-hub', hub);
+    broadcastUnifiedServerEvent('omega-nexus', nexus);
+    broadcastUnifiedServerEvent('vibecheck', vibeSnap);
+    broadcastUnifiedServerEvent('platform', platform);
+    broadcastUnifiedServerEvent('ai-rise', aiRise);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+
+    res.json({
+      ok: true,
+      run: record,
+      masterTrigger,
+      talkieRadio,
+      hub,
+      nexus,
+      vibeCheck: vibeSnap,
+      platform,
+      unifiedServer,
+      aiRise,
+      connectivity: activated?.connectivity ?? lastConnectivitySnapshot,
+      framework: fwSnap,
+      burnNoticeAi: burnSnap,
+    });
+  });
+
+  // Talkie Radio & Standby Gate Routes
+  app.get('/api/talkie-radio/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      talkieRadio: getTalkieRadioSnapshot(),
+    });
+  });
+
+  app.post('/api/talkie-radio/standby', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const nowIso = new Date().toISOString();
+    const reason =
+      typeof req.body?.reason === 'string'
+        ? sanitizeRadioMessage(req.body.reason, 140)
+        : 'All systems placed on standby — awaiting trigger word or phone call.';
+    talkieRadioState.mode = 'standby';
+    talkieRadioState.standbySince = nowIso;
+    talkieRadioState.lastWakeDetail = reason;
+    appendTalkieTransmission({
+      sender: 'Standby Gate',
+      source: 'system',
+      message: reason,
+    });
+    ensureTalkieRadioMergedIntoHub();
+    persistTalkieRadioState();
+
+    const talkieRadio = getTalkieRadioSnapshot();
+    const hub = getPhoneAiHubSnapshot();
+    const platform = getPlatformSnapshot(req);
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('talkie-radio', talkieRadio);
+    broadcastUnifiedServerEvent('phone-ai-hub', hub);
+    broadcastUnifiedServerEvent('platform', platform);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+
+    res.json({ ok: true, talkieRadio, hub, platform, unifiedServer });
+  });
+
+  app.post('/api/talkie-radio/wake', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body || {};
+    const source = sanitizeWakeSource(body.source);
+    const rawPhrase = typeof body.phrase === 'string' ? body.phrase : '';
+    const callerLabel = sanitizeStandbyPhone(body.caller || talkieRadioState.standbyPhone);
+
+    if (source === 'trigger-word' && !isTalkieWakePhrase(rawPhrase)) {
+      res.status(400).json({
+        ok: false,
+        error: `Trigger word did not match. Say or type "${MASTER_TRIGGER_PHRASE}" or "Apex radio".`,
+      });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const wasStandby = talkieRadioState.mode === 'standby';
+    talkieRadioState.mode = source === 'phone-call' || source === 'webhook' ? 'call-override' : 'active';
+    talkieRadioState.lastWakeAt = nowIso;
+    talkieRadioState.lastWakeSource = source;
+    talkieRadioState.wakeCount += 1;
+
+    const detail =
+      source === 'phone-call'
+        ? `Phone call wake received on ${callerLabel} — full build active.`
+        : source === 'webhook'
+        ? `External phone automation wake triggered for ${callerLabel}.`
+        : source === 'trigger-word'
+        ? `Voice/trigger wake matched "${sanitizeRadioMessage(rawPhrase || MASTER_TRIGGER_PHRASE, 60)}".`
+        : `Talkie Radio activated (${source}).`;
+    talkieRadioState.lastWakeDetail = detail;
+
+    appendTalkieTransmission({
+      sender:
+        source === 'phone-call'
+          ? `Call ${callerLabel}`
+          : source === 'webhook'
+          ? 'Phone Automation'
+          : source === 'trigger-word'
+          ? 'Trigger Gate'
+          : 'Talkie Radio',
+      source,
+      message: detail,
+      wokeSystem: wasStandby,
+    });
+    ensureTalkieRadioMergedIntoHub();
+    persistTalkieRadioState();
+
+    const talkieRadio = getTalkieRadioSnapshot();
+    const hub = getPhoneAiHubSnapshot();
+    const nexus = computeAndStoreOmegaNexusLock(req);
+    const platform = getPlatformSnapshot(req);
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('talkie-radio', talkieRadio);
+    broadcastUnifiedServerEvent('phone-ai-hub', hub);
+    broadcastUnifiedServerEvent('omega-nexus', nexus);
+    broadcastUnifiedServerEvent('platform', platform);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+
+    res.json({ ok: true, wokeFromStandby: wasStandby, talkieRadio, hub, nexus, platform, unifiedServer });
+  });
+
+  app.post('/api/talkie-radio/transmit', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body || {};
+    const message = sanitizeRadioMessage(body.message, 280);
+    if (!message) {
+      res.status(400).json({ ok: false, error: 'Enter or speak a radio message to transmit.' });
+      return;
+    }
+    const channelId = sanitizeChannelId(body.channelId ?? talkieRadioState.activeChannelId);
+    const sender = sanitizeRadioMessage(body.sender || 'Operator', 40) || 'Operator';
+    const source = sanitizeWakeSource(body.source === 'voice' ? 'trigger-word' : body.source || 'ptt');
+
+    talkieRadioState.activeChannelId = channelId;
+    let wokeSystem = false;
+    if (talkieRadioState.mode === 'standby' && isTalkieWakePhrase(message)) {
+      talkieRadioState.mode = 'active';
+      talkieRadioState.lastWakeAt = new Date().toISOString();
+      talkieRadioState.lastWakeSource = 'trigger-word';
+      talkieRadioState.lastWakeDetail = `Woke from Talkie Radio message: "${message.slice(0, 60)}"`;
+      talkieRadioState.wakeCount += 1;
+      wokeSystem = true;
+    }
+
+    const tx = appendTalkieTransmission({
+      channelId,
+      sender,
+      source: wokeSystem ? 'trigger-word' : source,
+      message,
+      wokeSystem,
+    });
+    ensureTalkieRadioMergedIntoHub();
+    persistTalkieRadioState();
+
+    const talkieRadio = getTalkieRadioSnapshot();
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('talkie-radio', talkieRadio);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+
+    res.json({ ok: true, transmission: tx, wokeSystem, talkieRadio, unifiedServer });
+  });
+
+  app.post('/api/talkie-radio/config', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body || {};
+    if (body.activeChannelId) {
+      talkieRadioState.activeChannelId = sanitizeChannelId(body.activeChannelId);
+    }
+    if (typeof body.standbyPhone === 'string' && body.standbyPhone.trim()) {
+      const cleaned = sanitizeStandbyPhone(body.standbyPhone);
+      talkieRadioState.standbyPhone = cleaned;
+    }
+    ensureTalkieRadioMergedIntoHub();
+    persistTalkieRadioState();
+
+    const talkieRadio = getTalkieRadioSnapshot();
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('talkie-radio', talkieRadio);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+
+    res.json({ ok: true, talkieRadio, unifiedServer });
   });
 
   app.post('/api/multi-agents/config', (req, res) => {

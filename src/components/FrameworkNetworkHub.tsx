@@ -27,6 +27,8 @@ import { YouTubeVibeCheckPanel } from './YouTubeVibeCheckPanel';
 import { PlatformServerPanel } from './PlatformServerPanel';
 import { OmegaNexusPanel } from './OmegaNexusPanel';
 import { PhoneAiHubPanel } from './PhoneAiHubPanel';
+import { MasterTriggerBar } from './MasterTriggerBar';
+import { TalkieRadioPanel } from './TalkieRadioPanel';
 
 export interface FrameworkNetworkHubProps {
   onNavigateTab?: (tabId: NonNullable<BuildNetworkNode['linkedTab']>) => void;
@@ -282,6 +284,24 @@ export const FrameworkNetworkHub: React.FC<FrameworkNetworkHubProps> = ({
 
       {snapshot && (
         <>
+          {/* Master Trigger Word ("Apex vibe check") */}
+          <MasterTriggerBar
+            onSyncUpdates={(payload) => {
+              if (payload.unifiedServer) setUnifiedServer(payload.unifiedServer);
+              if (payload.aiRise) setAiRise(payload.aiRise);
+              if (payload.connectivity) setConnectivity(payload.connectivity);
+              if (payload.framework) setSnapshot(payload.framework);
+              if (payload.burnNoticeAi) setBurnNoticeAi(payload.burnNoticeAi);
+            }}
+          />
+
+          {/* Talkie Radio & Standby Gate (Trigger Word or Phone Call Wake) */}
+          <TalkieRadioPanel
+            onSyncUpdates={(payload) => {
+              if (payload.unifiedServer) setUnifiedServer(payload.unifiedServer);
+            }}
+          />
+
           {/* KPI Row */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-4">

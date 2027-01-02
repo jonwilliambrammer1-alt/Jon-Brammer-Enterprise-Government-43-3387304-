@@ -7,6 +7,7 @@ import {
   buildPhoneAiHubContextLine,
   buildUnifiedAiPromptHandoff,
   evaluatePhoneAiHubSnapshot,
+  filterHubApps,
   parseBulkAppList,
   sanitizeCustomHubApp,
   sanitizeSafeLaunchUrl,
@@ -93,5 +94,36 @@ describe('phoneAiHubCore', () => {
 
     const line = buildPhoneAiHubContextLine(snap);
     assert.match(line, /PhoneAiHub: phone=/);
+    assert.ok(snap.counts.aiTotal >= 100);
+    assert.ok(snap.counts.aiVendorCount >= 60);
+    assert.ok((snap.aiCategoryCounts['google-ai']?.total ?? 0) >= 10);
+    assert.ok((snap.aiCategoryCounts['ai-builders']?.total ?? 0) >= 12);
+  });
+
+  it('filters apps cleanly by view, category, vendor, and search query', () => {
+    const snap = evaluatePhoneAiHubSnapshot({
+      linkedBuiltInIds: DEFAULT_LINKED_APP_IDS,
+      customApps: [],
+      targetName: 'Jon William Brammer',
+      nowIso: '2027-01-01T00:00:00Z',
+    });
+    const builders = filterHubApps(snap.apps, { view: 'ai', category: 'ai-builders' });
+    assert.ok(builders.length >= 12);
+    assert.ok(builders.some((a) => a.id === 'ai-lovable'));
+    assert.ok(builders.some((a) => a.id === 'ai-bolt-new'));
+    assert.ok(builders.some((a) => a.id === 'ai-v0'));
+
+    const googleHits = filterHubApps(snap.apps, { view: 'ai', query: 'antigravity' });
+    assert.equal(googleHits.length, 1);
+    assert.equal(googleHits[0].vendor, 'Google');
+
+    const overflowHandoff = buildUnifiedAiPromptHandoff({
+      userPrompt: 'Ship it.',
+      targetName: snap.targetName,
+      nexusSummaryLine: 'Nexus ready',
+      linkedPhoneNames: ['YouTube'],
+      linkedAiNames: Array.from({ length: 16 }, (_, i) => `AI-${i + 1}`),
+    });
+    assert.match(overflowHandoff, /\(\+4 more\)/);
   });
 });

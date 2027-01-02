@@ -103,6 +103,8 @@ export const PLATFORM_KEY_ENDPOINTS: readonly PlatformEndpointRef[] = [
   { id: 'ep-omega-nexus', label: 'Omega Prime 4.5 Nexus', path: '/api/omega-nexus/status', method: 'GET', purpose: 'Unified projects, ML core engine & Nexus lock' },
   { id: 'ep-omega-evolve', label: 'Evolve & Lock Nexus', path: '/api/omega-nexus/evolve', method: 'POST', purpose: 'Advance ML core weights & seal all projects' },
   { id: 'ep-phone-ai-hub', label: 'Phone & AI Apps Hub', path: '/api/phone-ai-hub/status', method: 'GET', purpose: 'Linked phone apps, AI apps & prompt handoff' },
+  { id: 'ep-master-trigger', label: 'Master Trigger Word', path: '/api/master-trigger/fire', method: 'POST', purpose: 'Fire "Apex vibe check" full orchestration' },
+  { id: 'ep-talkie-radio', label: 'Talkie Radio Standby', path: '/api/talkie-radio/status', method: 'GET', purpose: 'PTT radio channels, standby gate & call/word wake' },
 ];
 
 interface PlaneSpec {
@@ -338,10 +340,31 @@ export function buildPlatformOpenApiSpec(snapshot: PlatformServerSnapshot) {
         post: { summary: 'Run Omega Prime 4.5 Nexus ML Core evolution cycle and SHA-256 lock-in', responses: { '200': { description: 'OK' } } },
       },
       '/api/phone-ai-hub/status': {
-        get: { summary: 'Mobile & AI Apps Integration Hub linked apps and combine digest', responses: { '200': { description: 'OK' } } },
+        get: { summary: 'Mobile & Global AI Apps Integration Hub catalog, vendors, counts & combine digest', responses: { '200': { description: 'OK' } } },
+      },
+      '/api/phone-ai-hub/bulk-toggle': {
+        post: { summary: 'Batch link or unlink all AI apps, a specific AI category, or all toggleable apps', responses: { '200': { description: 'OK' } } },
       },
       '/api/phone-ai-hub/combine': {
-        post: { summary: 'Combine linked phone & AI apps into Omega Prime 4.5 Nexus and seal with SHA-256', responses: { '200': { description: 'OK' } } },
+        post: { summary: 'Combine linked phone & global AI apps into Omega Prime 4.5 Nexus and seal with SHA-256', responses: { '200': { description: 'OK' } } },
+      },
+      '/api/master-trigger/status': {
+        get: { summary: 'Master Trigger Word ("Apex vibe check") status and execution history', responses: { '200': { description: 'OK' } } },
+      },
+      '/api/master-trigger/fire': {
+        post: { summary: 'Execute full 6-stage "Apex vibe check" pipeline across ML, Hubs, Nexus, VibeCheck & Probes', responses: { '200': { description: 'OK' } } },
+      },
+      '/api/talkie-radio/status': {
+        get: { summary: 'Talkie Radio & Standby Gate status, channels, phone line, and transmission log', responses: { '200': { description: 'OK' } } },
+      },
+      '/api/talkie-radio/standby': {
+        post: { summary: 'Put entire unified build into armed STANDBY awaiting trigger word or phone call wake', responses: { '200': { description: 'OK' } } },
+      },
+      '/api/talkie-radio/wake': {
+        post: { summary: 'Wake build from STANDBY via trigger word, phone call, webhook, PTT, or manual action', responses: { '200': { description: 'OK' } } },
+      },
+      '/api/talkie-radio/transmit': {
+        post: { summary: 'Send a PTT or typed Talkie Radio dispatch message (wakes automatically if trigger phrase matches)', responses: { '200': { description: 'OK' } } },
       },
     },
   };

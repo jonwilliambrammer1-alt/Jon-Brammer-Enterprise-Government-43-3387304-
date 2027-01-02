@@ -116,6 +116,9 @@ export const INTEGRITY_TARGETS: readonly IntegrityTargetSpec[] = [
   { id: 'platform-srv', label: 'Platform Server & OpenAPI Core', relativePath: 'src/utils/platformServerCore.ts', layer: 'gateway' },
   { id: 'omega-nexus', label: 'Omega Prime 4.5 Nexus & ML Core', relativePath: 'src/utils/omegaNexusCore.ts', layer: 'intelligence' },
   { id: 'phone-ai-hub', label: 'Mobile & AI Apps Integration Hub Core', relativePath: 'src/utils/phoneAiHubCore.ts', layer: 'networking' },
+  { id: 'ai-apps-catalog', label: 'Global AI Apps Ecosystem Catalog', relativePath: 'src/utils/aiAppsCatalog.ts', layer: 'intelligence' },
+  { id: 'master-trigger', label: 'Master Trigger Word Engine', relativePath: 'src/utils/masterTriggerCore.ts', layer: 'orchestration' },
+  { id: 'talkie-radio', label: 'Talkie Radio & Standby Gate Core', relativePath: 'src/utils/talkieRadioCore.ts', layer: 'networking' },
   { id: 'certs', label: 'Certification & EIN Store', relativePath: 'src/data/userDocuments.ts', layer: 'storage' },
 ];
 

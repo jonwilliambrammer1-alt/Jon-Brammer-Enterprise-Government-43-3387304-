@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { subscribeUnifiedStream } from '../utils/unifiedStreamClient';
 import {
   Activity,
   ArrowUpRight,
@@ -70,17 +71,14 @@ export const PlatformServerPanel: React.FC<PlatformServerPanelProps> = ({
 
   useEffect(() => {
     loadStatus();
-    if (typeof EventSource === 'undefined') return;
-    const source = new EventSource('/api/unified-server/stream');
-    source.addEventListener('platform', (event) => {
+    return subscribeUnifiedStream('platform', (event) => {
       try {
-        const parsed = JSON.parse((event as MessageEvent).data) as PlatformServerSnapshot;
+        const parsed = JSON.parse(event.data) as PlatformServerSnapshot;
         setPlatform(parsed);
       } catch {
         // ignore malformed event
       }
     });
-    return () => source.close();
   }, [loadStatus]);
 
   const handleActivate = async () => {

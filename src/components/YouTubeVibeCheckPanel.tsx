@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { subscribeUnifiedStream } from '../utils/unifiedStreamClient';
 import {
   ArrowUpRight,
   CheckCircle2,
@@ -122,17 +123,14 @@ export const YouTubeVibeCheckPanel: React.FC<YouTubeVibeCheckPanelProps> = ({
 
   useEffect(() => {
     loadStatus();
-    if (typeof EventSource === 'undefined') return;
-    const source = new EventSource('/api/unified-server/stream');
-    source.addEventListener('vibecheck', (event) => {
+    return subscribeUnifiedStream('vibecheck', (event) => {
       try {
-        const parsed = JSON.parse((event as MessageEvent).data) as VibeCheckHubSnapshot;
+        const parsed = JSON.parse(event.data) as VibeCheckHubSnapshot;
         applyHubSnapshot(parsed);
       } catch {
         // Ignore malformed SSE payload
       }
     });
-    return () => source.close();
   }, [loadStatus, applyHubSnapshot]);
 
   const applyPrefill = () => {

@@ -18,6 +18,7 @@ import {
   DEFAULT_LAUNCH_TARGET_NAME,
   type UnifiedServerSnapshot,
 } from '../utils/unifiedServerCore';
+import { subscribeUnifiedStream } from '../utils/unifiedStreamClient';
 
 export interface UnifiedServerPanelProps {
   externalSnapshot?: UnifiedServerSnapshot | null;
@@ -100,20 +101,18 @@ export const UnifiedServerPanel: React.FC<UnifiedServerPanelProps> = ({
       return;
     }
 
-    const source = new EventSource('/api/unified-server/stream');
-    source.onopen = () => setStreamState('connected');
-    source.addEventListener('snapshot', (event) => {
+    const unsubSnap = subscribeUnifiedStream('snapshot', (event) => {
       try {
-        const parsed = JSON.parse((event as MessageEvent).data) as UnifiedServerSnapshot;
+        const parsed = JSON.parse(event.data) as UnifiedServerSnapshot;
         setSnapshot(parsed);
         setStreamState('connected');
       } catch {
         // ignore malformed event
       }
     });
-    source.addEventListener('sync', (event) => {
+    const unsubSync = subscribeUnifiedStream('sync', (event) => {
       try {
-        const parsed = JSON.parse((event as MessageEvent).data) as UnifiedServerSnapshot;
+        const parsed = JSON.parse(event.data) as UnifiedServerSnapshot;
         setSnapshot(parsed);
         if (parsed.launchState?.targetName) {
           setTargetNameInput(parsed.launchState.targetName);
@@ -123,9 +122,9 @@ export const UnifiedServerPanel: React.FC<UnifiedServerPanelProps> = ({
         // ignore malformed event
       }
     });
-    source.addEventListener('launch', (event) => {
+    const unsubLaunch = subscribeUnifiedStream('launch', (event) => {
       try {
-        const parsed = JSON.parse((event as MessageEvent).data) as UnifiedServerSnapshot;
+        const parsed = JSON.parse(event.data) as UnifiedServerSnapshot;
         setSnapshot(parsed);
         if (parsed.launchState?.targetName) {
           setTargetNameInput(parsed.launchState.targetName);
@@ -135,9 +134,9 @@ export const UnifiedServerPanel: React.FC<UnifiedServerPanelProps> = ({
         // ignore malformed event
       }
     });
-    source.addEventListener('heartbeat', (event) => {
+    const unsubBeat = subscribeUnifiedStream('heartbeat', (event) => {
       try {
-        const beat = JSON.parse((event as MessageEvent).data) as Partial<UnifiedServerSnapshot>;
+        const beat = JSON.parse(event.data) as Partial<UnifiedServerSnapshot>;
         setSnapshot((prev) =>
           prev
             ? {
@@ -160,10 +159,12 @@ export const UnifiedServerPanel: React.FC<UnifiedServerPanelProps> = ({
         // ignore malformed heartbeat
       }
     });
-    source.onerror = () => setStreamState('offline');
 
     return () => {
-      source.close();
+      unsubSnap();
+      unsubSync();
+      unsubLaunch();
+      unsubBeat();
     };
   }, [loadSnapshot]);
 

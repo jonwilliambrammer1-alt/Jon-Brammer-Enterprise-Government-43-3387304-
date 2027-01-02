@@ -8,17 +8,24 @@ import {
   Layers,
   ListPlus,
   Plus,
+  Search,
   Smartphone,
+  Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
+  AI_CATEGORY_LABELS,
+  AI_CATEGORY_ORDER,
   buildAiLaunchUrlWithPrompt,
   buildUnifiedAiPromptHandoff,
+  filterHubApps,
   type HubAppCategory,
   type PhoneAiHubSnapshot,
 } from '../utils/phoneAiHubCore';
 import type { BuildNetworkNode } from '../utils/frameworkNetworkCore';
 import type { UnifiedServerSnapshot } from '../utils/unifiedServerCore';
+import { subscribeUnifiedStream } from '../utils/unifiedStreamClient';
 
 export interface PhoneAiHubPanelProps {
   onSyncUpdates?: (payload: {
@@ -47,16 +54,26 @@ const NAVIGABLE_TABS = new Set<string>([
 ]);
 
 const CUSTOM_CATEGORIES: Array<{ value: HubAppCategory; label: string }> = [
+  { value: 'google-ai', label: 'Google AI' },
+  { value: 'assistant', label: 'AI Assistant' },
+  { value: 'search-ai', label: 'Search & Research AI' },
+  { value: 'ai-builders', label: 'AI App Builders' },
+  { value: 'dev-ai', label: 'Code & IDEs' },
+  { value: 'image-ai', label: 'Image & Design AI' },
+  { value: 'video-ai', label: 'Video AI' },
+  { value: 'audio-ai', label: 'Audio & Voice AI' },
+  { value: 'open-local-ai', label: 'Open & Local AI' },
+  { value: 'agents-automation', label: 'Agents & Automation' },
+  { value: 'productivity-ai', label: 'Productivity AI' },
   { value: 'communication', label: 'Communication' },
   { value: 'media', label: 'Media & Video' },
-  { value: 'productivity', label: 'Productivity' },
+  { value: 'productivity', label: 'Productivity (Phone)' },
   { value: 'navigation', label: 'Navigation' },
   { value: 'finance', label: 'Finance' },
   { value: 'social', label: 'Social' },
-  { value: 'assistant', label: 'AI Assistant' },
-  { value: 'creative-ai', label: 'Creative AI' },
-  { value: 'dev-ai', label: 'Dev / Coding AI' },
 ];
+
+const INITIAL_VISIBLE_COUNT = 24;
 
 export const PhoneAiHubPanel: React.FC<PhoneAiHubPanelProps> = ({
   onSyncUpdates,
@@ -68,6 +85,9 @@ export const PhoneAiHubPanel: React.FC<PhoneAiHubPanelProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [filterView, setFilterView] = useState<FilterView>('all');
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showAllCards, setShowAllCards] = useState(false);
 
   // Shared prompt handoff state
   const [sharedPrompt, setSharedPrompt] = useState(
@@ -101,21 +121,14 @@ export const PhoneAiHubPanel: React.FC<PhoneAiHubPanelProps> = ({
 
   useEffect(() => {
     loadHub();
-    if (typeof EventSource === 'undefined') return;
-    const stream = new EventSource('/api/unified-server/stream');
-    const onHub = (ev: MessageEvent) => {
+    return subscribeUnifiedStream('phone-ai-hub', (ev) => {
       try {
         const parsed = JSON.parse(ev.data);
         if (parsed?.hubName) setHub(parsed as PhoneAiHubSnapshot);
       } catch {
         // Ignore malformed SSE payload
       }
-    };
-    stream.addEventListener('phone-ai-hub', onHub);
-    return () => {
-      stream.removeEventListener('phone-ai-hub', onHub);
-      stream.close();
-    };
+    });
   }, [loadHub]);
 
   const handleToggle = async (appId: string, nextLinked: boolean) => {
@@ -133,6 +146,40 @@ export const PhoneAiHubPanel: React.FC<PhoneAiHubPanelProps> = ({
       onSyncUpdates?.({ unifiedServer: data.unifiedServer ?? null });
     } catch (err: any) {
       setErrorMsg(err?.message || 'Could not update app link status.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleBulkToggle = async (
+    scope: 'all-ai' | 'category' | 'all',
+    linked: boolean,
+    category?: string
+  ) => {
+    const busyKey = scope === 'category' ? `bulk-${category}` : `bulk-${scope}-${linked}`;
+    setBusy(busyKey);
+    setErrorMsg(null);
+    try {
+      const res = await fetch('/api/phone-ai-hub/bulk-toggle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope, linked, category }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.hub) throw new Error(data?.error || 'Batch update failed.');
+      setHub(data.hub as PhoneAiHubSnapshot);
+      onSyncUpdates?.({ unifiedServer: data.unifiedServer ?? null });
+      const label =
+        scope === 'category' && category
+          ? AI_CATEGORY_LABELS[category as keyof typeof AI_CATEGORY_LABELS] || category
+          : scope === 'all-ai'
+          ? 'AI apps'
+          : 'apps';
+      setNotice(
+        `${linked ? 'Linked' : 'Unlinked'} ${data.updatedCount} ${label} in your hub.`
+      );
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not apply batch app link update.');
     } finally {
       setBusy(null);
     }
@@ -255,13 +302,49 @@ export const PhoneAiHubPanel: React.FC<PhoneAiHubPanelProps> = ({
 
   const filteredApps = useMemo(() => {
     if (!hub) return [];
-    if (filterView === 'linked') return hub.apps.filter((a) => a.linked);
-    if (filterView === 'all') return hub.apps;
-    return hub.apps.filter((a) => a.kind === filterView);
-  }, [hub, filterView]);
+    return filterHubApps(hub.apps, {
+      view: filterView,
+      category: selectedCategory,
+      query: searchQuery,
+    });
+  }, [hub, filterView, selectedCategory, searchQuery]);
 
-  const linkedExternalAiApps = useMemo(
-    () => hub?.apps.filter((a) => a.kind === 'ai' && a.linked && a.launchUrl) ?? [],
+  const shouldExpandAll =
+    showAllCards || searchQuery.trim().length > 0 || selectedCategory !== 'all';
+
+  const visibleApps = useMemo(
+    () => (shouldExpandAll ? filteredApps : filteredApps.slice(0, INITIAL_VISIBLE_COUNT)),
+    [filteredApps, shouldExpandAll]
+  );
+
+  const hiddenCount = Math.max(0, filteredApps.length - visibleApps.length);
+
+  const linkedExternalAiApps = useMemo(() => {
+    const apps = hub?.apps.filter((a) => a.kind === 'ai' && a.linked && a.launchUrl) ?? [];
+    const featuredIds = [
+      'ai-gemini',
+      'ai-google-aistudio',
+      'ai-chatgpt',
+      'ai-claude',
+      'ai-perplexity',
+      'ai-notebooklm',
+      'ai-lovable',
+      'ai-bolt-new',
+      'ai-v0',
+      'ai-cursor',
+      'ai-midjourney',
+      'ai-manus',
+    ];
+    const rank = new Map(featuredIds.map((id, idx) => [id, idx]));
+    return [...apps].sort((a, b) => {
+      const ra = rank.has(a.id) ? rank.get(a.id)! : 999;
+      const rb = rank.has(b.id) ? rank.get(b.id)! : 999;
+      return ra - rb;
+    });
+  }, [hub]);
+
+  const allAiLinked = useMemo(
+    () => Boolean(hub && hub.counts.aiTotal > 0 && hub.counts.aiLinked >= hub.counts.aiTotal),
     [hub]
   );
 
@@ -285,9 +368,17 @@ export const PhoneAiHubPanel: React.FC<PhoneAiHubPanelProps> = ({
       <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 border-b border-slate-800 pb-4">
         <div className="space-y-1.5 max-w-3xl">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-            <span className="text-violet-300 font-medium">Mobile &amp; AI Ecosystem Bridge</span>
+            <span className="text-violet-300 font-medium">Global AI &amp; Mobile Ecosystem Bridge</span>
             <span aria-hidden="true">·</span>
             <span>Target: {hub?.targetName ?? 'Jon William Brammer'}</span>
+            {hub && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono text-slate-300 tabular-nums">
+                  {hub.counts.aiVendorCount} vendors
+                </span>
+              </>
+            )}
             {hub?.combineState.combined && (
               <>
                 <span aria-hidden="true">·</span>
@@ -299,26 +390,46 @@ export const PhoneAiHubPanel: React.FC<PhoneAiHubPanelProps> = ({
           </div>
           <h3 className="text-lg sm:text-xl font-semibold tracking-tight text-white flex items-center gap-2">
             <Smartphone className="w-5 h-5 text-violet-400 shrink-0" />
-            <span>Phone Apps &amp; AI Apps Unified Hub</span>
+            <span>Global AI &amp; Phone Apps Unified Hub</span>
           </h3>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Because web browsers cannot scan or read apps installed on your personal phone, toggle
-            the apps you use below or paste your own app list to bring them together with all AI
-            apps and this build&apos;s built-in AI engines, then seal the combined hub into Omega
-            Prime 4.5 Nexus.
+            Unified launcher &amp; prompt-handoff directory spanning Google AI through the newest AI
+            app builders, coding agents, creative studios, open-weight stacks, and your phone apps.
+            Links open official public HTTPS web apps; private third-party accounts and device app
+            lists are never read.
           </p>
         </div>
 
-        <button
-          type="button"
-          data-testid="phone-ai-combine-btn"
-          disabled={busy !== null}
-          onClick={handleCombine}
-          className="px-4 py-2 text-xs font-medium rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors shrink-0"
-        >
-          <Layers className="w-3.5 h-3.5" />
-          <span>{busy === 'combine' ? 'Combining...' : 'Combine & Lock Into Build'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {hub && (
+            <button
+              type="button"
+              data-testid="hub-link-all-ai-btn"
+              disabled={busy !== null}
+              onClick={() => handleBulkToggle('all-ai', !allAiLinked)}
+              className="px-3.5 py-2 text-xs font-medium rounded-lg border border-emerald-500/45 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-60 text-emerald-200 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>
+                {busy?.startsWith('bulk-all-ai')
+                  ? 'Updating...'
+                  : allAiLinked
+                  ? 'Unlink External AI'
+                  : `Link All ${hub.counts.aiTotal} AI`}
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="phone-ai-combine-btn"
+            disabled={busy !== null}
+            onClick={handleCombine}
+            className="px-4 py-2 text-xs font-medium rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>{busy === 'combine' ? 'Combining...' : 'Combine & Lock Into Build'}</span>
+          </button>
+        </div>
       </div>
 
       {errorMsg && (
@@ -354,12 +465,14 @@ export const PhoneAiHubPanel: React.FC<PhoneAiHubPanelProps> = ({
             </div>
 
             <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3.5">
-              <div className="text-[11px] text-slate-400">External AI Apps</div>
+              <div className="text-[11px] text-slate-400">Global AI Apps</div>
               <div className="text-xl sm:text-2xl font-semibold text-violet-300 font-mono tabular-nums mt-0.5">
                 {hub.counts.aiLinked}
                 <span className="text-sm text-slate-500 font-normal"> / {hub.counts.aiTotal}</span>
               </div>
-              <div className="text-[11px] text-slate-400 mt-0.5">Unified prompt handoff</div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                {hub.counts.aiVendorCount} vendors · {AI_CATEGORY_ORDER.length} categories
+              </div>
             </div>
 
             <div className="bg-slate-900/60 border border-slate-800 rounded-lg p-3.5">
@@ -409,7 +522,7 @@ export const PhoneAiHubPanel: React.FC<PhoneAiHubPanelProps> = ({
               className="w-full px-3 py-2 text-xs rounded-lg bg-slate-950 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
             />
             <div className="flex flex-wrap items-center gap-2">
-              {linkedExternalAiApps.slice(0, 8).map((app) => {
+              {linkedExternalAiApps.slice(0, 12).map((app) => {
                 const href = buildAiLaunchUrlWithPrompt(app, fullPromptText) || app.launchUrl!;
                 return (
                   <a
@@ -424,6 +537,11 @@ export const PhoneAiHubPanel: React.FC<PhoneAiHubPanelProps> = ({
                   </a>
                 );
               })}
+              {linkedExternalAiApps.length > 12 && (
+                <span className="text-[11px] text-slate-400 font-mono">
+                  +{linkedExternalAiApps.length - 12} more in directory
+                </span>
+              )}
             </div>
           </div>
 
@@ -545,128 +663,247 @@ export const PhoneAiHubPanel: React.FC<PhoneAiHubPanelProps> = ({
             )}
           </div>
 
-          {/* Filterable App Grid */}
+          {/* Filterable Global AI & Phone Directory */}
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
               <h4 className="text-sm font-semibold text-white">
-                Connected Apps Directory ({filteredApps.length}/{hub.counts.totalApps})
+                Connected Ecosystem Directory ({filteredApps.length}/{hub.counts.totalApps})
               </h4>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    { id: 'all', label: 'All' },
-                    { id: 'linked', label: 'Linked' },
-                    { id: 'phone', label: 'Phone' },
-                    { id: 'ai', label: 'AI Apps' },
-                    { id: 'workspace-ai', label: 'Build AI' },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setFilterView(opt.id)}
-                    className={`px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer transition-colors ${
-                      filterView === opt.id
-                        ? 'bg-violet-600 text-white'
-                        : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative flex-1 sm:flex-initial sm:w-64">
+                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    data-testid="hub-search-input"
+                    aria-label="Search AI and phone apps"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search Google, Lovable, Cursor..."
+                    className="w-full pl-8 pr-7 py-1.5 text-xs rounded-md bg-slate-950 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      aria-label="Clear search"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'all', label: 'All' },
+                      { id: 'linked', label: 'Linked' },
+                      { id: 'ai', label: 'AI Apps' },
+                      { id: 'phone', label: 'Phone' },
+                      { id: 'workspace-ai', label: 'Build AI' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setFilterView(opt.id);
+                        if (opt.id === 'phone' || opt.id === 'workspace-ai') {
+                          setSelectedCategory('all');
+                        }
+                      }}
+                      className={`px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer transition-colors ${
+                        filterView === opt.id
+                          ? 'bg-violet-600 text-white'
+                          : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-              {filteredApps.map((app) => (
-                <div
-                  key={app.id}
-                  data-testid={`hub-app-${app.id}`}
-                  className={`border rounded-lg p-3.5 flex flex-col justify-between gap-2.5 transition-colors ${
-                    app.linked
-                      ? 'border-violet-500/35 bg-slate-950/90'
-                      : 'border-slate-800 bg-slate-950/55'
+            {/* AI Category Bar (from Google AI through newest AI builders) */}
+            {(filterView === 'all' || filterView === 'ai' || filterView === 'linked') && (
+              <div className="flex flex-wrap items-center gap-1.5 pb-1">
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory('all')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium border cursor-pointer transition-colors ${
+                    selectedCategory === 'all'
+                      ? 'border-violet-500/70 bg-violet-500/20 text-violet-100'
+                      : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  <div className="space-y-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-white truncate">{app.name}</div>
-                        <div className="text-[10px] font-mono text-slate-500">
-                          {app.kind === 'workspace-ai'
-                            ? 'build AI engine'
-                            : app.kind === 'ai'
-                            ? 'external AI'
-                            : 'phone app'}{' '}
-                          · {app.category}
-                        </div>
-                      </div>
-                      {app.kind === 'workspace-ai' ? (
-                        <span className="text-[10px] font-mono text-emerald-400 shrink-0">
-                          Always On
+                  All AI Categories
+                </button>
+                {AI_CATEGORY_ORDER.map((cat) => {
+                  const counts = hub.aiCategoryCounts?.[cat];
+                  const active = selectedCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategory(active ? 'all' : cat);
+                      }}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-medium border cursor-pointer transition-colors tabular-nums ${
+                        active
+                          ? 'border-violet-500/70 bg-violet-500/20 text-violet-100'
+                          : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <span>{AI_CATEGORY_LABELS[cat]}</span>
+                      {counts && (
+                        <span className="ml-1 text-[10px] font-mono text-slate-500">
+                          {counts.linked}/{counts.total}
                         </span>
-                      ) : (
+                      )}
+                    </button>
+                  );
+                })}
+                {selectedCategory !== 'all' && (() => {
+                  const catCounts = hub.aiCategoryCounts?.[selectedCategory];
+                  const catAllLinked = Boolean(
+                    catCounts && catCounts.total > 0 && catCounts.linked >= catCounts.total
+                  );
+                  const catLabel =
+                    AI_CATEGORY_LABELS[selectedCategory as keyof typeof AI_CATEGORY_LABELS] ||
+                    selectedCategory;
+                  return (
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() =>
+                        handleBulkToggle('category', !catAllLinked, selectedCategory)
+                      }
+                      className="ml-auto px-2.5 py-1 rounded-md text-[11px] font-medium border border-emerald-500/45 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 cursor-pointer disabled:opacity-60"
+                    >
+                      {catAllLinked ? `Unlink ${catLabel}` : `Link all ${catLabel}`}
+                    </button>
+                  );
+                })()}
+              </div>
+            )}
+
+            {visibleApps.length === 0 ? (
+              <div className="border border-slate-800 rounded-lg bg-slate-950/60 p-6 text-center text-xs text-slate-400">
+                No apps match your current filter. Clear the search box or switch categories to see
+                the full directory.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                {visibleApps.map((app) => (
+                  <div
+                    key={app.id}
+                    data-testid={`hub-app-${app.id}`}
+                    className={`border rounded-lg p-3.5 flex flex-col justify-between gap-2.5 transition-colors ${
+                      app.linked
+                        ? 'border-violet-500/35 bg-slate-950/90'
+                        : 'border-slate-800 bg-slate-950/55'
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-white truncate">
+                            {app.name}
+                          </div>
+                          <div className="text-[10px] font-mono text-slate-500 truncate">
+                            {app.vendor
+                              ? `${app.vendor} · `
+                              : app.kind === 'workspace-ai'
+                              ? 'build AI engine · '
+                              : 'phone app · '}
+                            {AI_CATEGORY_LABELS[app.category as keyof typeof AI_CATEGORY_LABELS] ??
+                              app.category}
+                          </div>
+                        </div>
+                        {app.kind === 'workspace-ai' ? (
+                          <span className="text-[10px] font-mono text-emerald-400 shrink-0">
+                            Always On
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy === app.id}
+                            onClick={() => handleToggle(app.id, !app.linked)}
+                            className={`px-2 py-0.5 rounded text-[10px] font-medium border cursor-pointer shrink-0 transition-colors ${
+                              app.linked
+                                ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                                : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            {app.linked ? 'Linked' : 'Link'}
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-400 leading-snug">{app.description}</p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/70 text-[11px]">
+                      <div className="flex items-center gap-2">
+                        {app.launchUrl && (
+                          <a
+                            href={app.launchUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-violet-300 hover:text-violet-200 inline-flex items-center gap-1"
+                          >
+                            <span>Launch</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                        {app.linkedTab && NAVIGABLE_TABS.has(app.linkedTab) && onNavigateTab && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onNavigateTab(
+                                app.linkedTab as NonNullable<BuildNetworkNode['linkedTab']>
+                              )
+                            }
+                            className="text-sky-400 hover:text-sky-300 inline-flex items-center gap-0.5 cursor-pointer"
+                          >
+                            <span>Open Tab</span>
+                            <ArrowUpRight className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+
+                      {!app.builtIn && (
                         <button
                           type="button"
                           disabled={busy === app.id}
-                          onClick={() => handleToggle(app.id, !app.linked)}
-                          className={`px-2 py-0.5 rounded text-[10px] font-medium border cursor-pointer shrink-0 transition-colors ${
-                            app.linked
-                              ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
-                              : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
-                          }`}
+                          onClick={() => handleRemove(app.id)}
+                          className="text-rose-400 hover:text-rose-300 inline-flex items-center gap-0.5 cursor-pointer"
                         >
-                          {app.linked ? 'Linked' : 'Link'}
+                          <Trash2 className="w-3 h-3" />
+                          <span>Remove</span>
                         </button>
                       )}
                     </div>
-                    <p className="text-[11px] text-slate-400 leading-snug">{app.description}</p>
                   </div>
+                ))}
+              </div>
+            )}
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/70 text-[11px]">
-                    <div className="flex items-center gap-2">
-                      {app.launchUrl && (
-                        <a
-                          href={app.launchUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-violet-300 hover:text-violet-200 inline-flex items-center gap-1"
-                        >
-                          <span>Launch</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      )}
-                      {app.linkedTab && NAVIGABLE_TABS.has(app.linkedTab) && onNavigateTab && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onNavigateTab(
-                              app.linkedTab as NonNullable<BuildNetworkNode['linkedTab']>
-                            )
-                          }
-                          className="text-sky-400 hover:text-sky-300 inline-flex items-center gap-0.5 cursor-pointer"
-                        >
-                          <span>Open Tab</span>
-                          <ArrowUpRight className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
-
-                    {!app.builtIn && (
-                      <button
-                        type="button"
-                        disabled={busy === app.id}
-                        onClick={() => handleRemove(app.id)}
-                        className="text-rose-400 hover:text-rose-300 inline-flex items-center gap-0.5 cursor-pointer"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                        <span>Remove</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
+            {(hiddenCount > 0 || (showAllCards && filteredApps.length > INITIAL_VISIBLE_COUNT)) && (
+              <div className="flex justify-center pt-1">
+                <button
+                  type="button"
+                  data-testid="hub-show-all-btn"
+                  onClick={() => setShowAllCards((prev) => !prev)}
+                  className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200 cursor-pointer transition-colors"
+                >
+                  {hiddenCount > 0
+                    ? `Show all ${filteredApps.length} apps (+${hiddenCount} more)`
+                    : 'Show fewer apps'}
+                </button>
+              </div>
+            )}
           </div>
         </>
       )}
