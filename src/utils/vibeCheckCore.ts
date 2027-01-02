@@ -51,6 +51,79 @@ export interface VibeCheckMetadata {
   groundedVia: 'youtube-oembed' | 'creator-input';
 }
 
+export interface VibeCheckBuildOneSummary {
+  locked: boolean;
+  lockId: string;
+  digestShort: string;
+  targetName: string;
+  platformVersion: string;
+  readinessScore: number;
+  servicesOnline: number;
+  servicesTotal: number;
+  aiRiseIndex: number;
+  mlGeneration: number;
+}
+
+export interface VibeCheckBuildOneLockState {
+  locked: boolean;
+  lockId: string;
+  lockDigest: string;
+  digestShort: string;
+  lockedAt: string | null;
+  lockCount: number;
+  targetName: string;
+  platformVersion: string;
+  readinessScore: number;
+  planesOnline: number;
+  planesTotal: number;
+  servicesOnline: number;
+  servicesTotal: number;
+  routeGroups: number;
+  onlineLinksCount: number;
+  totalLinksCount: number;
+  integrityVerified: number;
+  integrityTotal: number;
+  aiRiseIndex: number;
+  mlGeneration: number;
+  burnRiskScore: number;
+  chainsValid: boolean;
+  linkedYouTubeUrl: string | null;
+  summary: string;
+}
+
+export interface YouTubeDirectFeedPreview {
+  videoId: string;
+  title: string;
+  authorName: string;
+  publishedAt: string;
+  watchUrl: string;
+  thumbnailUrl: string;
+}
+
+export interface YouTubeDirectLink {
+  connected: boolean;
+  targetType: 'video' | 'short' | 'playlist' | 'channel';
+  canonicalUrl: string;
+  videoId?: string;
+  playlistId?: string;
+  channelId?: string;
+  handle?: string;
+  title: string;
+  authorName: string;
+  thumbnailUrl?: string;
+  embedUrl?: string;
+  studioUploadUrl: string;
+  channelVideosUrl?: string;
+  rssFeedUrl?: string;
+  shortsUrl?: string;
+  oembedVerified: boolean;
+  feedVerified: boolean;
+  feedEntriesCount: number;
+  latestFeedEntries: YouTubeDirectFeedPreview[];
+  verificationNote: string;
+  lastLinkedAt: string;
+}
+
 export interface VibeCheckResult {
   id: string;
   analyzedAt: string;
@@ -70,6 +143,7 @@ export interface VibeCheckResult {
   strengths: string[];
   coachingTips: VibeCheckTip[];
   suggestedHooks: string[];
+  buildOneLock?: VibeCheckBuildOneSummary;
   disclaimer: string;
 }
 
@@ -84,12 +158,14 @@ export interface VibeCheckHubSnapshot {
   bestScore: number;
   oembedGroundedCount: number;
   geminiPowered: boolean;
+  buildOneLock: VibeCheckBuildOneLockState | null;
+  youtubeDirectLink: YouTubeDirectLink | null;
   lastResult: VibeCheckResult | null;
   history: VibeCheckResult[];
 }
 
 export const VIBE_CHECK_DISCLAIMER =
-  'Coaching feedback is generated from public YouTube oEmbed metadata (when provided) and creator-supplied hook, script, visual, and audio notes—it does not access private YouTube Studio analytics, auto-edit video files, or inspect live video frames.';
+  'Coaching feedback is generated from public YouTube oEmbed metadata (when provided) and creator-supplied hook, script, visual, and audio notes—direct YouTube linking connects via public YouTube URLs, oEmbed, RSS feeds, and YouTube Studio launch links without accessing private account analytics or auto-uploading videos.';
 
 const HOOK_POWER_WORDS = [
   'why',
@@ -460,9 +536,10 @@ export function buildVibeCheckPrompt(options: {
   input: VibeCheckInput;
   baseline: VibeCheckResult;
   metadata?: VibeCheckMetadata | null;
+  buildOneLock?: VibeCheckBuildOneLockState | null;
 }): string {
-  const { input, baseline, metadata } = options;
-  return [
+  const { input, baseline, metadata, buildOneLock } = options;
+  const lines = [
     'You are modeling YouTube Labs\' pre-publish creator coach ("VibeCheck") for YouTube Shorts and videos.',
     'Give honest, constructive creator coaching based strictly on the metadata and notes below. Do NOT claim to have watched the actual video frames, heard the raw audio, or accessed private YouTube Studio data.',
     'Respond with STRICT JSON ONLY (no markdown fences) matching this shape:',
@@ -477,7 +554,13 @@ export function buildVibeCheckPrompt(options: {
     `Audio / Energy notes: ${input.audioNotes || '(none provided)'}`,
     `Baseline scores: overall=${baseline.overallScore}/100, ` +
       baseline.pillars.map((p) => `${p.id}=${p.score}`).join(', '),
-  ].join('\n');
+  ];
+  if (buildOneLock?.locked) {
+    lines.push(
+      `Locked Build-One Context: target="${buildOneLock.targetName}" v${buildOneLock.platformVersion} lock=#${buildOneLock.digestShort} readiness=${buildOneLock.readinessScore}/100 planes=${buildOneLock.planesOnline}/${buildOneLock.planesTotal} services=${buildOneLock.servicesOnline}/${buildOneLock.servicesTotal} aiRise=${buildOneLock.aiRiseIndex}/100 mlGen=${buildOneLock.mlGeneration}`
+    );
+  }
+  return lines.join('\n');
 }
 
 const VALID_PILLARS = new Set<VibeCheckPillarId>([
@@ -568,9 +651,150 @@ export function applyGeminiVibeCheckOverlay(
   }
 }
 
+export function buildLockInCanonicalPayload(options: {
+  targetName: string;
+  platformVersion: string;
+  readinessScore: number;
+  planesOnline: number;
+  planesTotal: number;
+  servicesOnline: number;
+  servicesTotal: number;
+  routeGroups: number;
+  onlineLinksCount: number;
+  totalLinksCount: number;
+  integrityVerified: number;
+  integrityTotal: number;
+  aiRiseIndex: number;
+  mlGeneration: number;
+  burnRiskScore: number;
+  chainsValid: boolean;
+  linkedYouTubeUrl: string | null;
+  latestCheckId: string | null;
+}): string {
+  return JSON.stringify({
+    schema: 'apex-build-one-vibecheck-lock-v1',
+    targetName: options.targetName,
+    platformVersion: options.platformVersion,
+    readinessScore: options.readinessScore,
+    planes: `${options.planesOnline}/${options.planesTotal}`,
+    services: `${options.servicesOnline}/${options.servicesTotal}`,
+    routeGroups: options.routeGroups,
+    onlineLinks: `${options.onlineLinksCount}/${options.totalLinksCount}`,
+    integrity: `${options.integrityVerified}/${options.integrityTotal}`,
+    aiRiseIndex: options.aiRiseIndex,
+    mlGeneration: options.mlGeneration,
+    burnRiskScore: options.burnRiskScore,
+    chainsValid: options.chainsValid,
+    linkedYouTubeUrl: options.linkedYouTubeUrl || '',
+    latestCheckId: options.latestCheckId || '',
+  });
+}
+
+export function buildVibeCheckBuildOneSummary(
+  lockState: VibeCheckBuildOneLockState | null | undefined
+): VibeCheckBuildOneSummary | undefined {
+  if (!lockState?.locked) return undefined;
+  return {
+    locked: true,
+    lockId: lockState.lockId,
+    digestShort: lockState.digestShort,
+    targetName: lockState.targetName,
+    platformVersion: lockState.platformVersion,
+    readinessScore: lockState.readinessScore,
+    servicesOnline: lockState.servicesOnline,
+    servicesTotal: lockState.servicesTotal,
+    aiRiseIndex: lockState.aiRiseIndex,
+    mlGeneration: lockState.mlGeneration,
+  };
+}
+
+export function attachBuildOneLockToResult(
+  result: VibeCheckResult,
+  lockState: VibeCheckBuildOneLockState | null | undefined
+): VibeCheckResult {
+  const buildOneLock = buildVibeCheckBuildOneSummary(lockState);
+  if (!buildOneLock) return result;
+  return { ...result, buildOneLock };
+}
+
+export function buildYouTubeDirectLinkUrls(options: {
+  kind: 'video' | 'playlist' | 'channel';
+  videoId?: string;
+  playlistId?: string;
+  channelId?: string;
+  handle?: string;
+  rawInput?: string;
+}): {
+  targetType: YouTubeDirectLink['targetType'];
+  canonicalUrl: string;
+  embedUrl?: string;
+  studioUploadUrl: string;
+  channelVideosUrl?: string;
+  rssFeedUrl?: string;
+  shortsUrl?: string;
+} {
+  const isShortInput =
+    typeof options.rawInput === 'string' && /\/shorts\//i.test(options.rawInput);
+  const safeVideoId =
+    options.videoId && /^[a-zA-Z0-9_-]{11}$/.test(options.videoId) ? options.videoId : undefined;
+  const safePlaylistId =
+    options.playlistId && /^[a-zA-Z0-9_-]{12,64}$/.test(options.playlistId)
+      ? options.playlistId
+      : undefined;
+  const safeChannelId =
+    options.channelId && /^UC[a-zA-Z0-9_-]{22}$/.test(options.channelId)
+      ? options.channelId
+      : undefined;
+  const safeHandle =
+    options.handle && /^@[a-zA-Z0-9._-]{3,30}$/.test(options.handle) ? options.handle : undefined;
+
+  if (options.kind === 'channel' && safeChannelId) {
+    return {
+      targetType: 'channel',
+      canonicalUrl: `https://www.youtube.com/channel/${safeChannelId}`,
+      channelVideosUrl: `https://www.youtube.com/channel/${safeChannelId}/videos`,
+      rssFeedUrl: `https://www.youtube.com/feeds/videos.xml?channel_id=${safeChannelId}`,
+      studioUploadUrl: `https://studio.youtube.com/channel/${safeChannelId}/videos/upload?d=ud`,
+    };
+  }
+
+  if (options.kind === 'channel' && safeHandle) {
+    return {
+      targetType: 'channel',
+      canonicalUrl: `https://www.youtube.com/${safeHandle}`,
+      channelVideosUrl: `https://www.youtube.com/${safeHandle}/videos`,
+      studioUploadUrl: 'https://studio.youtube.com/',
+    };
+  }
+
+  if (options.kind === 'playlist' && safePlaylistId) {
+    return {
+      targetType: 'playlist',
+      canonicalUrl: `https://www.youtube.com/playlist?list=${safePlaylistId}`,
+      embedUrl: `https://www.youtube-nocookie.com/embed/videoseries?list=${safePlaylistId}&rel=0`,
+      studioUploadUrl: 'https://studio.youtube.com/',
+    };
+  }
+
+  const videoId = safeVideoId || '';
+  return {
+    targetType: isShortInput ? 'short' : 'video',
+    canonicalUrl: videoId
+      ? `https://www.youtube.com/watch?v=${videoId}`
+      : 'https://www.youtube.com/',
+    shortsUrl: videoId ? `https://www.youtube.com/shorts/${videoId}` : undefined,
+    embedUrl: videoId
+      ? `https://www.youtube-nocookie.com/embed/${videoId}?rel=0&modestbranding=1`
+      : undefined,
+    studioUploadUrl: 'https://studio.youtube.com/',
+  };
+}
+
 export function evaluateVibeCheckHubSnapshot(options: {
   history: VibeCheckResult[];
   geminiPowered: boolean;
+  buildOneLock?: VibeCheckBuildOneLockState | null;
+  youtubeDirectLink?: YouTubeDirectLink | null;
   nowIso?: string;
 }): VibeCheckHubSnapshot {
   const history = [...options.history].slice(-12);
@@ -589,7 +813,7 @@ export function evaluateVibeCheckHubSnapshot(options: {
   return {
     generatedAt: options.nowIso ?? new Date().toISOString(),
     experimentName: 'YouTube Labs · VibeCheck AI Coach',
-    status: totalChecks > 0 ? 'online' : 'ready',
+    status: totalChecks > 0 || options.buildOneLock?.locked ? 'online' : 'ready',
     totalChecks,
     shortsChecked,
     videosChecked,
@@ -597,11 +821,19 @@ export function evaluateVibeCheckHubSnapshot(options: {
     bestScore,
     oembedGroundedCount,
     geminiPowered: options.geminiPowered,
+    buildOneLock: options.buildOneLock ?? null,
+    youtubeDirectLink: options.youtubeDirectLink ?? null,
     lastResult,
     history,
   };
 }
 
 export function buildVibeCheckContextLine(snapshot: VibeCheckHubSnapshot): string {
-  return `YouTubeVibeCheck: checks=${snapshot.totalChecks} shorts=${snapshot.shortsChecked} avgScore=${snapshot.averageScore}/100 best=${snapshot.bestScore}/100 oEmbed=${snapshot.oembedGroundedCount} gemini=${snapshot.geminiPowered ? 'live' : 'fallback'}.`;
+  const lockPart = snapshot.buildOneLock?.locked
+    ? ` locked=#${snapshot.buildOneLock.digestShort}`
+    : '';
+  const ytPart = snapshot.youtubeDirectLink?.connected
+    ? ` ytLink=${snapshot.youtubeDirectLink.targetType}`
+    : '';
+  return `YouTubeVibeCheck: checks=${snapshot.totalChecks} shorts=${snapshot.shortsChecked} avgScore=${snapshot.averageScore}/100 best=${snapshot.bestScore}/100 oEmbed=${snapshot.oembedGroundedCount} gemini=${snapshot.geminiPowered ? 'live' : 'fallback'}${lockPart}${ytPart}.`;
 }

@@ -101,6 +101,7 @@ export function sanitizeLaunchTargetName(raw: unknown): string {
 }
 
 export const UNIFIED_ROUTE_GROUPS: readonly UnifiedRouteGroup[] = [
+  { prefix: '/api/platform/*', label: 'Platform Server Discovery, OpenAPI & Telemetry', category: 'gateway', transport: 'REST + SSE' },
   { prefix: '/api/unified-server/*', label: 'Unified Master Server Hub', category: 'gateway', transport: 'REST + SSE' },
   { prefix: '/api/health', label: 'Standard Liveness & Readiness Probe', category: 'gateway', transport: 'REST' },
   { prefix: '/api/framework/*', label: 'Framework, SHA-256 Baseline & Probes', category: 'gateway', transport: 'REST' },
@@ -122,6 +123,8 @@ export const UNIFIED_ROUTE_GROUPS: readonly UnifiedRouteGroup[] = [
   { prefix: '/api/chain-link/* & /api/ein-compliance/*', label: 'Identity Lock & Compliance Status', category: 'storage', transport: 'REST' },
   { prefix: '/api/youtube/*', label: 'YouTube Feed & oEmbed Proxy', category: 'integrations', transport: 'REST' },
   { prefix: '/api/youtube/vibe-check/*', label: 'YouTube Labs VibeCheck AI Coach', category: 'intelligence', transport: 'REST' },
+  { prefix: '/api/omega-nexus/*', label: 'Omega Prime 4.5 Nexus & ML Core Engine', category: 'intelligence', transport: 'REST + SSE' },
+  { prefix: '/api/phone-ai-hub/*', label: 'Mobile & AI Apps Integration Hub', category: 'integrations', transport: 'REST + SSE' },
 ] as const;
 
 export function sanitizePublicOrigin(rawUrl: string | undefined | null): string | null {

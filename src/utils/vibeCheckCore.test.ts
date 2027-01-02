@@ -2,11 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyGeminiVibeCheckOverlay,
+  attachBuildOneLockToResult,
+  buildLockInCanonicalPayload,
   buildVibeCheckContextLine,
   buildVibeCheckPrompt,
+  buildYouTubeDirectLinkUrls,
   evaluateDeterministicVibeCheck,
   evaluateVibeCheckHubSnapshot,
   sanitizeVibeCheckInput,
+  type VibeCheckBuildOneLockState,
 } from './vibeCheckCore';
 
 test('deterministic VibeCheck scores a strong, well-prepared YouTube Short as Publish-Ready', () => {
@@ -109,4 +113,149 @@ test('Gemini JSON overlay applies cleanly and safely ignores malformed responses
   assert.equal(hub.shortsChecked, 1);
   assert.equal(hub.bestScore, overlaid!.overallScore);
   assert.ok(buildVibeCheckContextLine(hub).includes('YouTubeVibeCheck: checks=1'));
+});
+
+test('Build-One lock-in payload is deterministic and enriches VibeCheck prompt, result, and context line', () => {
+  const payloadA = buildLockInCanonicalPayload({
+    targetName: 'Jon William Brammer',
+    platformVersion: '2.0.0',
+    readinessScore: 100,
+    planesOnline: 5,
+    planesTotal: 5,
+    servicesOnline: 18,
+    servicesTotal: 18,
+    routeGroups: 22,
+    onlineLinksCount: 8,
+    totalLinksCount: 8,
+    integrityVerified: 14,
+    integrityTotal: 14,
+    aiRiseIndex: 96,
+    mlGeneration: 5,
+    burnRiskScore: 18,
+    chainsValid: true,
+    linkedYouTubeUrl: 'https://www.youtube.com/watch?v=zjkBMFhNj_g',
+    latestCheckId: 'vibe-1',
+  });
+  const payloadB = buildLockInCanonicalPayload({
+    targetName: 'Jon William Brammer',
+    platformVersion: '2.0.0',
+    readinessScore: 100,
+    planesOnline: 5,
+    planesTotal: 5,
+    servicesOnline: 18,
+    servicesTotal: 18,
+    routeGroups: 22,
+    onlineLinksCount: 8,
+    totalLinksCount: 8,
+    integrityVerified: 14,
+    integrityTotal: 14,
+    aiRiseIndex: 96,
+    mlGeneration: 5,
+    burnRiskScore: 18,
+    chainsValid: true,
+    linkedYouTubeUrl: 'https://www.youtube.com/watch?v=zjkBMFhNj_g',
+    latestCheckId: 'vibe-1',
+  });
+  assert.equal(payloadA, payloadB);
+
+  const lockState: VibeCheckBuildOneLockState = {
+    locked: true,
+    lockId: 'lock-test-1',
+    lockDigest: 'abcdef1234567890abcdef1234567890',
+    digestShort: 'abcdef12',
+    lockedAt: '2027-01-01T16:00:00.000Z',
+    lockCount: 1,
+    targetName: 'Jon William Brammer',
+    platformVersion: '2.0.0',
+    readinessScore: 100,
+    planesOnline: 5,
+    planesTotal: 5,
+    servicesOnline: 18,
+    servicesTotal: 18,
+    routeGroups: 22,
+    onlineLinksCount: 8,
+    totalLinksCount: 8,
+    integrityVerified: 14,
+    integrityTotal: 14,
+    aiRiseIndex: 96,
+    mlGeneration: 5,
+    burnRiskScore: 18,
+    chainsValid: true,
+    linkedYouTubeUrl: 'https://www.youtube.com/watch?v=zjkBMFhNj_g',
+    summary: 'Build One locked into VibeCheck.',
+  };
+
+  const input = sanitizeVibeCheckInput({
+    title: 'Unified Build-One AI Launch Short',
+    formatType: 'short',
+    durationSec: 40,
+    hookText: 'Watch 18 AI services lock into one YouTube creator coach.',
+    scriptNotes: 'Show lock-in digest. Link directly to YouTube. Comment your channel.',
+    visualNotes: 'Clear lighting and captions.',
+    audioNotes: 'Crisp lav mic.',
+  });
+  const base = evaluateDeterministicVibeCheck({ input, id: 'vibe-lock-1' });
+  const sealed = attachBuildOneLockToResult(base, lockState);
+  assert.equal(sealed.buildOneLock?.locked, true);
+  assert.equal(sealed.buildOneLock?.digestShort, 'abcdef12');
+  assert.equal(sealed.buildOneLock?.servicesOnline, 18);
+
+  const prompt = buildVibeCheckPrompt({ input, baseline: base, buildOneLock: lockState });
+  assert.ok(prompt.includes('Locked Build-One Context: target="Jon William Brammer"'));
+  assert.ok(prompt.includes('lock=#abcdef12'));
+
+  const hub = evaluateVibeCheckHubSnapshot({
+    history: [sealed],
+    geminiPowered: true,
+    buildOneLock: lockState,
+    youtubeDirectLink: {
+      connected: true,
+      targetType: 'video',
+      canonicalUrl: 'https://www.youtube.com/watch?v=zjkBMFhNj_g',
+      videoId: 'zjkBMFhNj_g',
+      title: 'Intro to LLMs',
+      authorName: 'Andrej Karpathy',
+      studioUploadUrl: 'https://studio.youtube.com/',
+      oembedVerified: true,
+      feedVerified: false,
+      feedEntriesCount: 0,
+      latestFeedEntries: [],
+      verificationNote: 'Verified',
+      lastLinkedAt: '2027-01-01T16:00:00.000Z',
+    },
+  });
+  assert.equal(hub.status, 'online');
+  const line = buildVibeCheckContextLine(hub);
+  assert.ok(line.includes('locked=#abcdef12'));
+  assert.ok(line.includes('ytLink=video'));
+});
+
+test('buildYouTubeDirectLinkUrls creates safe direct YouTube URLs for videos, Shorts, playlists, and channels', () => {
+  const shortLinks = buildYouTubeDirectLinkUrls({
+    kind: 'video',
+    videoId: 'tKTZoB2Vjuk',
+    rawInput: 'https://www.youtube.com/shorts/tKTZoB2Vjuk',
+  });
+  assert.equal(shortLinks.targetType, 'short');
+  assert.equal(shortLinks.canonicalUrl, 'https://www.youtube.com/watch?v=tKTZoB2Vjuk');
+  assert.equal(shortLinks.shortsUrl, 'https://www.youtube.com/shorts/tKTZoB2Vjuk');
+  assert.equal(shortLinks.embedUrl, 'https://www.youtube-nocookie.com/embed/tKTZoB2Vjuk?rel=0&modestbranding=1');
+
+  const channelLinks = buildYouTubeDirectLinkUrls({
+    kind: 'channel',
+    channelId: 'UC_x5XG1OV2P6uZZ5FSM9Ttw',
+  });
+  assert.equal(channelLinks.targetType, 'channel');
+  assert.equal(channelLinks.rssFeedUrl, 'https://www.youtube.com/feeds/videos.xml?channel_id=UC_x5XG1OV2P6uZZ5FSM9Ttw');
+  assert.equal(
+    channelLinks.studioUploadUrl,
+    'https://studio.youtube.com/channel/UC_x5XG1OV2P6uZZ5FSM9Ttw/videos/upload?d=ud'
+  );
+
+  const playlistLinks = buildYouTubeDirectLinkUrls({
+    kind: 'playlist',
+    playlistId: 'PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf',
+  });
+  assert.equal(playlistLinks.targetType, 'playlist');
+  assert.ok(playlistLinks.embedUrl?.startsWith('https://www.youtube-nocookie.com/embed/videoseries?'));
 });

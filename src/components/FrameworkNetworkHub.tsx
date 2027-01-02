@@ -24,6 +24,9 @@ import { BurnNoticeAiPanel } from './BurnNoticeAiPanel';
 import { UnifiedServerPanel } from './UnifiedServerPanel';
 import { AiRisePanel } from './AiRisePanel';
 import { YouTubeVibeCheckPanel } from './YouTubeVibeCheckPanel';
+import { PlatformServerPanel } from './PlatformServerPanel';
+import { OmegaNexusPanel } from './OmegaNexusPanel';
+import { PhoneAiHubPanel } from './PhoneAiHubPanel';
 
 export interface FrameworkNetworkHubProps {
   onNavigateTab?: (tabId: NonNullable<BuildNetworkNode['linkedTab']>) => void;
@@ -33,16 +36,19 @@ const NODE_POSITIONS: Record<string, { x: number; y: number }> = {
   'spa-pwa': { x: 92, y: 95 },
   'camera-safety': { x: 92, y: 265 },
   'api-gateway': { x: 255, y: 180 },
-  'security-shield': { x: 465, y: 55 },
-  'unified-server': { x: 465, y: 138 },
-  'gemini-proxy': { x: 465, y: 222 },
-  'osi-policy-core': { x: 465, y: 305 },
-  'multi-agent-mesh': { x: 675, y: 66 },
-  'ai-rise-core': { x: 675, y: 146 },
-  'youtube-vibecheck': { x: 675, y: 226 },
-  'burn-notice-ai': { x: 675, y: 306 },
-  'local-vault': { x: 865, y: 118 },
-  'cert-store': { x: 865, y: 245 },
+  'security-shield': { x: 465, y: 52 },
+  'platform-server': { x: 465, y: 116 },
+  'unified-server': { x: 465, y: 180 },
+  'gemini-proxy': { x: 465, y: 244 },
+  'osi-policy-core': { x: 465, y: 308 },
+  'multi-agent-mesh': { x: 675, y: 52 },
+  'omega-nexus-core': { x: 675, y: 116 },
+  'ai-rise-core': { x: 675, y: 180 },
+  'youtube-vibecheck': { x: 675, y: 244 },
+  'burn-notice-ai': { x: 675, y: 308 },
+  'local-vault': { x: 865, y: 86 },
+  'cert-store': { x: 865, y: 180 },
+  'youtube-direct': { x: 865, y: 274 },
 };
 
 export const FrameworkNetworkHub: React.FC<FrameworkNetworkHubProps> = ({
@@ -607,6 +613,38 @@ export const FrameworkNetworkHub: React.FC<FrameworkNetworkHubProps> = ({
               </div>
             </div>
           </div>
+
+          {/* APEX-SYNAPSE Platform Server Console */}
+          {/* Omega Prime 4.5 Nexus — Unifying Capstone & ML Core Engine */}
+          <OmegaNexusPanel
+            onSyncUpdates={(payload) => {
+              if (payload.unifiedServer) setUnifiedServer(payload.unifiedServer);
+              if (payload.aiRise) setAiRise(payload.aiRise);
+              if (payload.connectivity) setConnectivity(payload.connectivity);
+              if (payload.framework) setSnapshot(payload.framework);
+              if (payload.burnNoticeAi) setBurnNoticeAi(payload.burnNoticeAi);
+            }}
+            onNavigateTab={onNavigateTab}
+          />
+
+          {/* Phone Apps & AI Apps Unified Hub */}
+          <PhoneAiHubPanel
+            onSyncUpdates={(payload) => {
+              if (payload.unifiedServer) setUnifiedServer(payload.unifiedServer);
+            }}
+            onNavigateTab={onNavigateTab}
+          />
+
+          <PlatformServerPanel
+            onSyncUpdates={(payload) => {
+              if (payload.unifiedServer) setUnifiedServer(payload.unifiedServer);
+              if (payload.aiRise) setAiRise(payload.aiRise);
+              if (payload.connectivity) setConnectivity(payload.connectivity);
+              if (payload.framework) setSnapshot(payload.framework);
+              if (payload.burnNoticeAi) setBurnNoticeAi(payload.burnNoticeAi);
+            }}
+            onNavigateTab={onNavigateTab}
+          />
 
           {/* Unified Master Server & Online Network Hub */}
           <UnifiedServerPanel

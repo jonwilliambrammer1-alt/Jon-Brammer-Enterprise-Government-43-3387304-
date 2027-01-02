@@ -3,10 +3,17 @@ import {
   ArrowUpRight,
   CheckCircle2,
   Clapperboard,
+  ExternalLink,
   Lightbulb,
+  Link2,
+  Lock,
+  Play,
   RefreshCw,
+  Rss,
+  ShieldCheck,
   Sparkles,
   Trash2,
+  Tv,
 } from 'lucide-react';
 import type { BuildNetworkNode } from '../utils/frameworkNetworkCore';
 import type { UnifiedServerSnapshot } from '../utils/unifiedServerCore';
@@ -58,6 +65,11 @@ const SAMPLE_SHORT = {
   audioNotes: 'Clear lav microphone voiceover with upbeat background beat ducked low under vocal energy.',
 };
 
+const QUICK_YOUTUBE_DESTINATIONS = [
+  { label: 'Google Developers Channel', value: 'https://www.youtube.com/channel/UC_x5XG1OV2P6uZZ5FSM9Ttw' },
+  { label: 'Intro to LLMs Video', value: 'https://www.youtube.com/watch?v=zjkBMFhNj_g' },
+] as const;
+
 export const YouTubeVibeCheckPanel: React.FC<YouTubeVibeCheckPanelProps> = ({
   prefill,
   onSyncUpdates,
@@ -77,9 +89,22 @@ export const YouTubeVibeCheckPanel: React.FC<YouTubeVibeCheckPanelProps> = ({
   const [visualNotes, setVisualNotes] = useState('');
   const [audioNotes, setAudioNotes] = useState('');
 
-  const [busy, setBusy] = useState<'analyze' | 'clear' | null>(null);
+  const [directYouTubeInput, setDirectYouTubeInput] = useState('');
+  const [showEmbedPreview, setShowEmbedPreview] = useState(false);
+
+  const [busy, setBusy] = useState<'analyze' | 'clear' | 'lockin' | 'linkyt' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const applyHubSnapshot = useCallback((snap: VibeCheckHubSnapshot) => {
+    setHub(snap);
+    if (snap.lastResult) {
+      setActiveResult((prev) => prev ?? snap.lastResult);
+    }
+    if (snap.youtubeDirectLink?.canonicalUrl) {
+      setDirectYouTubeInput((prev) => prev || snap.youtubeDirectLink!.canonicalUrl);
+    }
+  }, []);
 
   const loadStatus = useCallback(async () => {
     try {
@@ -87,27 +112,39 @@ export const YouTubeVibeCheckPanel: React.FC<YouTubeVibeCheckPanelProps> = ({
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || 'Could not load VibeCheck status.');
       if (data.vibeCheck) {
-        const snap = data.vibeCheck as VibeCheckHubSnapshot;
-        setHub(snap);
-        if (snap.lastResult) setActiveResult(snap.lastResult);
+        applyHubSnapshot(data.vibeCheck as VibeCheckHubSnapshot);
       }
       setErrorMsg(null);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Unable to reach YouTube VibeCheck endpoint.');
     }
-  }, []);
+  }, [applyHubSnapshot]);
 
   useEffect(() => {
     loadStatus();
-  }, [loadStatus]);
+    if (typeof EventSource === 'undefined') return;
+    const source = new EventSource('/api/unified-server/stream');
+    source.addEventListener('vibecheck', (event) => {
+      try {
+        const parsed = JSON.parse((event as MessageEvent).data) as VibeCheckHubSnapshot;
+        applyHubSnapshot(parsed);
+      } catch {
+        // Ignore malformed SSE payload
+      }
+    });
+    return () => source.close();
+  }, [loadStatus, applyHubSnapshot]);
 
   const applyPrefill = () => {
     if (!prefill) return;
-    if (prefill.url) setUrl(prefill.url);
+    if (prefill.url) {
+      setUrl(prefill.url);
+      setDirectYouTubeInput(prefill.url);
+    }
     if (prefill.title) setTitle(prefill.title);
     if (prefill.authorName) setAuthorName(prefill.authorName);
     if (prefill.category) setCategory(prefill.category);
-    setNotice('Loaded active YouTube video details into VibeCheck.');
+    setNotice('Loaded active YouTube video details into VibeCheck and Direct YouTube Link.');
   };
 
   const applySample = () => {
@@ -123,6 +160,66 @@ export const YouTubeVibeCheckPanel: React.FC<YouTubeVibeCheckPanelProps> = ({
     setAudioNotes(SAMPLE_SHORT.audioNotes);
     setErrorMsg(null);
     setNotice('Loaded example YouTube Short draft—click Run VibeCheck to score it.');
+  };
+
+  const handleLockInBuildOne = async () => {
+    setBusy('lockin');
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      const candidateUrl = directYouTubeInput.trim() || url.trim() || undefined;
+      const res = await fetch('/api/youtube/vibe-check/lock-in', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          youtubeUrl: candidateUrl,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Build-One lock-in failed.');
+      if (data.vibeCheck) applyHubSnapshot(data.vibeCheck as VibeCheckHubSnapshot);
+      if (data.unifiedServer) onSyncUpdates?.({ unifiedServer: data.unifiedServer });
+      setNotice(
+        data.lock?.summary ||
+          'Build One integrated, sealed with SHA-256, and locked into YouTube VibeCheck AI.'
+      );
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to lock Build One into VibeCheck.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleLinkYouTube = async (overrideUrl?: string) => {
+    const targetUrl = (overrideUrl ?? directYouTubeInput).trim();
+    if (!targetUrl) {
+      setErrorMsg('Enter a YouTube video, Shorts, playlist, Channel ID (UC...), or @handle URL.');
+      return;
+    }
+    setBusy('linkyt');
+    setErrorMsg(null);
+    setNotice(null);
+    if (overrideUrl) setDirectYouTubeInput(overrideUrl);
+    try {
+      const res = await fetch('/api/youtube/vibe-check/link-youtube', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: targetUrl }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Could not link directly to YouTube.');
+      if (data.vibeCheck) applyHubSnapshot(data.vibeCheck as VibeCheckHubSnapshot);
+      if (data.unifiedServer) onSyncUpdates?.({ unifiedServer: data.unifiedServer });
+      setShowEmbedPreview(false);
+      setNotice(
+        data.youtubeDirectLink?.verificationNote ||
+          `Linked directly to YouTube (${data.youtubeDirectLink?.title || targetUrl}).`
+      );
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to link directly to YouTube right now.');
+    } finally {
+      setBusy(null);
+    }
   };
 
   const handleAnalyze = async (e?: React.FormEvent) => {
@@ -182,6 +279,9 @@ export const YouTubeVibeCheckPanel: React.FC<YouTubeVibeCheckPanelProps> = ({
     }
   };
 
+  const lockState = hub?.buildOneLock;
+  const ytLink = hub?.youtubeDirectLink;
+
   return (
     <section
       data-testid="youtube-vibecheck-panel"
@@ -194,7 +294,13 @@ export const YouTubeVibeCheckPanel: React.FC<YouTubeVibeCheckPanelProps> = ({
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
             <span className="text-rose-400 font-medium">YouTube Labs Experiment</span>
             <span aria-hidden="true">·</span>
-            <span>Pre-Publish Creator Coach</span>
+            <span className={lockState?.locked ? 'text-emerald-400 font-semibold' : 'text-slate-400'}>
+              {lockState?.locked ? `BUILD-ONE LOCKED #${lockState.digestShort}` : 'Unlocked'}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className={ytLink?.connected ? 'text-sky-400 font-medium' : 'text-slate-400'}>
+              {ytLink?.connected ? `YouTube Linked (${ytLink.targetType})` : 'Direct YouTube Ready'}
+            </span>
             <span aria-hidden="true">·</span>
             <span className={hub?.geminiPowered ? 'text-emerald-400' : 'text-amber-400'}>
               {hub?.geminiPowered ? 'Gemini + oEmbed Ready' : 'Deterministic Coach Mode'}
@@ -205,13 +311,23 @@ export const YouTubeVibeCheckPanel: React.FC<YouTubeVibeCheckPanelProps> = ({
             <span>YouTube VibeCheck AI Coach</span>
           </h3>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Reviews YouTube Shorts and videos before you publish—evaluating hook strength, pacing,
-            structure, lighting/visuals, audio energy, and audience vibe using public YouTube oEmbed
-            metadata and server-side Gemini coaching inside this unified server.
+            Combines and locks the entire unified Build One platform into VibeCheck AI with a
+            SHA-256 seal, then links directly to public YouTube videos, Shorts, channel RSS feeds,
+            and YouTube Studio.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            data-testid="vibecheck-lockin-btn"
+            disabled={busy !== null}
+            onClick={handleLockInBuildOne}
+            className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+          >
+            <Lock className={`w-3.5 h-3.5 ${busy === 'lockin' ? 'animate-pulse' : ''}`} />
+            <span>{busy === 'lockin' ? 'Locking In…' : 'Integrate & Lock In Build One'}</span>
+          </button>
           {prefill && (prefill.url || prefill.title) && (
             <button
               type="button"
@@ -243,6 +359,271 @@ export const YouTubeVibeCheckPanel: React.FC<YouTubeVibeCheckPanelProps> = ({
         </div>
       </div>
 
+      {/* Build-One Lock-In & Direct YouTube Bridge */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5">
+        {/* Lock-In Status Box */}
+        <div
+          data-testid="vibecheck-lock-card"
+          className={`xl:col-span-5 rounded-lg border p-3.5 space-y-2.5 ${
+            lockState?.locked
+              ? 'border-emerald-700/60 bg-emerald-950/20'
+              : 'border-slate-800 bg-slate-950/70'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-white">
+              <ShieldCheck
+                className={`w-4 h-4 shrink-0 ${
+                  lockState?.locked ? 'text-emerald-400' : 'text-slate-400'
+                }`}
+              />
+              <span>Build-One → VibeCheck Seal</span>
+            </div>
+            <span
+              className={`font-mono text-[11px] ${
+                lockState?.locked ? 'text-emerald-400' : 'text-slate-500'
+              }`}
+            >
+              {lockState?.locked ? `#${lockState.digestShort}` : 'Not locked'}
+            </span>
+          </div>
+
+          {lockState?.locked ? (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+                <div className="rounded-md border border-slate-800/80 bg-slate-950/60 px-2.5 py-1.5">
+                  <div className="text-slate-400">Readiness</div>
+                  <div className="font-mono font-semibold text-emerald-400 tabular-nums">
+                    {lockState.readinessScore}/100
+                  </div>
+                </div>
+                <div className="rounded-md border border-slate-800/80 bg-slate-950/60 px-2.5 py-1.5">
+                  <div className="text-slate-400">Subsystems</div>
+                  <div className="font-mono font-semibold text-white tabular-nums">
+                    {lockState.servicesOnline}/{lockState.servicesTotal}
+                  </div>
+                </div>
+                <div className="rounded-md border border-slate-800/80 bg-slate-950/60 px-2.5 py-1.5">
+                  <div className="text-slate-400">Planes / Routes</div>
+                  <div className="font-mono font-semibold text-sky-400 tabular-nums">
+                    {lockState.planesOnline}/{lockState.planesTotal} · {lockState.routeGroups}
+                  </div>
+                </div>
+                <div className="rounded-md border border-slate-800/80 bg-slate-950/60 px-2.5 py-1.5">
+                  <div className="text-slate-400">AI Rise</div>
+                  <div className="font-mono font-semibold text-white tabular-nums">
+                    {lockState.aiRiseIndex}/100
+                  </div>
+                </div>
+                <div className="rounded-md border border-slate-800/80 bg-slate-950/60 px-2.5 py-1.5">
+                  <div className="text-slate-400">ML Mesh</div>
+                  <div className="font-mono font-semibold text-sky-400 tabular-nums">
+                    Gen {lockState.mlGeneration}
+                  </div>
+                </div>
+                <div className="rounded-md border border-slate-800/80 bg-slate-950/60 px-2.5 py-1.5">
+                  <div className="text-slate-400">Integrity</div>
+                  <div className="font-mono font-semibold text-emerald-400 tabular-nums">
+                    {lockState.integrityVerified}/{lockState.integrityTotal}
+                  </div>
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-300 leading-snug break-words">
+                Target: <span className="font-medium text-white">{lockState.targetName}</span> ·{' '}
+                v{lockState.platformVersion} · Sealed {lockState.lockCount}× ·{' '}
+                {lockState.chainsValid ? 'Audit chains valid' : 'Check audit chains'}
+              </p>
+            </>
+          ) : (
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              Click <span className="text-slate-200 font-medium">Integrate &amp; Lock In Build One</span>{' '}
+              to sync all 5 planes, 18 subsystems, ML mesh, AI Rise, and burn-notice audit chains,
+              then seal the live snapshot with SHA-256 directly into VibeCheck AI.
+            </p>
+          )}
+        </div>
+
+        {/* Direct YouTube Link Box */}
+        <div
+          data-testid="vibecheck-youtube-direct-card"
+          className="xl:col-span-7 rounded-lg border border-slate-800 bg-slate-950/70 p-3.5 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-white">
+              <Tv className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>Direct YouTube Link (From VibeCheck → YouTube)</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {QUICK_YOUTUBE_DESTINATIONS.map((preset) => (
+                <button
+                  key={preset.value}
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => handleLinkYouTube(preset.value)}
+                  className="px-2 py-1 text-[10px] font-medium rounded-md border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-300 cursor-pointer whitespace-nowrap"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-2">
+            <label htmlFor="vibecheck-yt-direct-input" className="sr-only">
+              Direct YouTube URL, Video ID, Channel ID, or handle
+            </label>
+            <input
+              id="vibecheck-yt-direct-input"
+              data-testid="vibecheck-youtube-link-input"
+              type="text"
+              value={directYouTubeInput}
+              onChange={(e) => setDirectYouTubeInput(e.target.value)}
+              maxLength={300}
+              placeholder="YouTube video, Shorts, playlist, Channel ID (UC...), or @handle"
+              className="flex-1 min-w-0 px-3 py-2 text-xs font-mono rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
+            />
+            <button
+              type="button"
+              data-testid="vibecheck-link-youtube-btn"
+              disabled={busy !== null}
+              onClick={() => handleLinkYouTube()}
+              className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0 transition-colors"
+            >
+              {busy === 'linkyt' ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Link2 className="w-3.5 h-3.5" />
+              )}
+              <span>{busy === 'linkyt' ? 'Linking…' : 'Link to YouTube'}</span>
+            </button>
+          </div>
+
+          {ytLink?.connected ? (
+            <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                {ytLink.thumbnailUrl && (
+                  <img
+                    src={ytLink.thumbnailUrl}
+                    alt={ytLink.title}
+                    referrerPolicy="no-referrer"
+                    className="w-24 aspect-video object-cover rounded-md border border-slate-700 shrink-0 bg-slate-950"
+                  />
+                )}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase">
+                    <span className="text-rose-400">{ytLink.targetType}</span>
+                    <span className="text-slate-600">·</span>
+                    <span className={ytLink.oembedVerified || ytLink.feedVerified ? 'text-emerald-400' : 'text-amber-400'}>
+                      {ytLink.oembedVerified
+                        ? 'oEmbed Verified'
+                        : ytLink.feedVerified
+                        ? `RSS Synced (${ytLink.feedEntriesCount})`
+                        : 'Direct Link Active'}
+                    </span>
+                  </div>
+                  <div className="text-xs font-semibold text-white break-words">{ytLink.title}</div>
+                  <div className="text-[11px] text-slate-400 break-words">{ytLink.authorName}</div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={ytLink.canonicalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1.5 text-[11px] font-semibold rounded-md bg-rose-600 hover:bg-rose-500 text-white inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  <span>Open on YouTube</span>
+                </a>
+                <a
+                  href={ytLink.studioUploadUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1.5 text-[11px] font-medium rounded-md border border-slate-700 bg-slate-950 hover:bg-slate-800 text-slate-200 inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  <ExternalLink className="w-3 h-3 text-sky-400" />
+                  <span>YouTube Studio</span>
+                </a>
+                {ytLink.shortsUrl && (
+                  <a
+                    href={ytLink.shortsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1.5 text-[11px] font-medium rounded-md border border-slate-700 bg-slate-950 hover:bg-slate-800 text-slate-200 inline-flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <ExternalLink className="w-3 h-3 text-rose-400" />
+                    <span>Open as Short</span>
+                  </a>
+                )}
+                {ytLink.rssFeedUrl && (
+                  <a
+                    href={ytLink.rssFeedUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1.5 text-[11px] font-medium rounded-md border border-slate-700 bg-slate-950 hover:bg-slate-800 text-slate-200 inline-flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <Rss className="w-3 h-3 text-amber-400" />
+                    <span>RSS Feed</span>
+                  </a>
+                )}
+                {ytLink.embedUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setShowEmbedPreview((prev) => !prev)}
+                    className="px-2.5 py-1.5 text-[11px] font-medium rounded-md border border-slate-700 bg-slate-950 hover:bg-slate-800 text-emerald-300 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  >
+                    <Play className="w-3 h-3" />
+                    <span>{showEmbedPreview ? 'Hide Preview' : 'Preview Embed'}</span>
+                  </button>
+                )}
+              </div>
+
+              {showEmbedPreview && ytLink.embedUrl && (
+                <div className="relative w-full aspect-video rounded-lg overflow-hidden bg-black border border-slate-800">
+                  <iframe
+                    src={ytLink.embedUrl}
+                    title={ytLink.title}
+                    className="absolute inset-0 w-full h-full border-0"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                </div>
+              )}
+
+              {ytLink.latestFeedEntries.length > 0 && (
+                <div className="pt-2 border-t border-slate-800 space-y-1.5">
+                  <div className="text-[11px] font-medium text-slate-400">
+                    Latest Channel Uploads ({ytLink.latestFeedEntries.length})
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {ytLink.latestFeedEntries.slice(0, 4).map((entry) => (
+                      <a
+                        key={entry.videoId}
+                        href={entry.watchUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded-md border border-slate-800 bg-slate-950/70 hover:border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-200 flex items-center justify-between gap-2 min-w-0"
+                      >
+                        <span className="truncate">{entry.title}</span>
+                        <ExternalLink className="w-3 h-3 text-slate-500 shrink-0" />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <p className="text-[11px] text-slate-400">{ytLink.verificationNote}</p>
+            </div>
+          ) : (
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              Paste any YouTube video, Shorts, playlist, Channel ID (<span className="font-mono text-slate-300">UC...</span>),
+              or handle—or click a quick destination above—to verify and link straight from VibeCheck to YouTube.
+            </p>
+          )}
+        </div>
+      </div>
+
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-3.5">
@@ -260,7 +641,7 @@ export const YouTubeVibeCheckPanel: React.FC<YouTubeVibeCheckPanelProps> = ({
             {hub?.totalChecks ? hub.averageScore : '—'}
             {hub?.totalChecks ? <span className="text-xs text-slate-500 font-normal"> / 100</span> : null}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Across session drafts</div>
+          <div className="text-[11px] text-slate-400 mt-0.5">Across saved drafts</div>
         </div>
         <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-3.5">
           <div className="text-xs text-slate-400">Best Score</div>
@@ -465,6 +846,14 @@ export const YouTubeVibeCheckPanel: React.FC<YouTubeVibeCheckPanelProps> = ({
                     <span className={activeResult.metadataGrounded ? 'text-emerald-400' : 'text-slate-400'}>
                       {activeResult.metadataGrounded ? 'oEmbed Grounded' : 'Creator Notes'}
                     </span>
+                    {activeResult.buildOneLock?.locked && (
+                      <>
+                        <span className="text-slate-600">·</span>
+                        <span className="text-emerald-400 font-semibold">
+                          Build-One Sealed #{activeResult.buildOneLock.digestShort}
+                        </span>
+                      </>
+                    )}
                   </div>
                   <h4 className="text-base font-semibold text-white break-words">
                     {activeResult.title}

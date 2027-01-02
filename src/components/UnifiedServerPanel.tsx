@@ -304,8 +304,8 @@ export const UnifiedServerPanel: React.FC<UnifiedServerPanelProps> = ({
             <span>Unified Master Server &amp; Online Network Hub</span>
           </h3>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Consolidates all {snapshot?.servicesTotal ?? 17} backend subsystems,{' '}
-            {snapshot?.routeGroupCount ?? 21} route groups, live SSE streams, and safe read-only
+            Consolidates all {snapshot?.servicesTotal ?? 18} backend subsystems,{' '}
+            {snapshot?.routeGroupCount ?? 22} route groups, live SSE streams, and safe read-only
             online network checks into one Express server running on port 3000.
           </p>
         </div>

@@ -232,15 +232,56 @@ import {
 } from './src/utils/aiRiseCore.ts';
 import {
   applyGeminiVibeCheckOverlay,
+  attachBuildOneLockToResult,
+  buildLockInCanonicalPayload,
   buildVibeCheckContextLine,
   buildVibeCheckPrompt,
+  buildYouTubeDirectLinkUrls,
   evaluateDeterministicVibeCheck,
   evaluateVibeCheckHubSnapshot,
   sanitizeVibeCheckInput,
+  type VibeCheckBuildOneLockState,
   type VibeCheckHubSnapshot,
   type VibeCheckMetadata,
   type VibeCheckResult,
+  type YouTubeDirectLink,
 } from './src/utils/vibeCheckCore.ts';
+import {
+  PLATFORM_DISCOVERY_PATH,
+  PLATFORM_OPENAPI_PATH,
+  buildPlatformContextLine,
+  buildPlatformDiscoveryDocument,
+  buildPlatformOpenApiSpec,
+  evaluatePlatformServerSnapshot,
+  type PlatformActivationState,
+  type PlatformServerSnapshot,
+} from './src/utils/platformServerCore.ts';
+import {
+  buildOmegaNexusContextLine,
+  createInitialOmegaMlState,
+  evaluateOmegaNexusSnapshot,
+  parseGitHubRepoUrl,
+  parseProjectManifestJson,
+  runOmegaMlEvolutionStep,
+  sanitizeExternalProjectInput,
+  type NexusProjectEntry,
+  type OmegaMlCoreState,
+  type OmegaNexusBriefing,
+  type OmegaNexusLockState,
+  type OmegaNexusSignals,
+  type OmegaNexusSnapshot,
+} from './src/utils/omegaNexusCore.ts';
+import {
+  BUILT_IN_PHONE_AI_APPS,
+  DEFAULT_LINKED_APP_IDS,
+  buildPhoneAiHubContextLine,
+  evaluatePhoneAiHubSnapshot,
+  parseBulkAppList,
+  sanitizeCustomHubApp,
+  type HubAppEntry,
+  type PhoneAiHubCombineState,
+  type PhoneAiHubSnapshot,
+} from './src/utils/phoneAiHubCore.ts';
 
 let getActiveMultiAgentContext: () => string = () =>
   'Multi-agent ML and networking mesh initializing.';
@@ -680,6 +721,20 @@ async function startServer() {
     if (req.body && typeof req.body === 'object') {
       req.body = sanitizePlainObject(req.body);
     }
+    next();
+  });
+
+  // Lightweight Platform Server API request/error counters (metadata only; no payloads or PII)
+  const platformStartedAtIso = new Date().toISOString();
+  let platformApiRequestsTotal = 0;
+  let platformApiErrorsTotal = 0;
+  app.use('/api', (_req, res, next) => {
+    platformApiRequestsTotal += 1;
+    res.on('finish', () => {
+      if (res.statusCode >= 500) {
+        platformApiErrorsTotal += 1;
+      }
+    });
     next();
   });
 
@@ -5335,9 +5390,519 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
       // Non-fatal persistence error
     }
   }
+  const platformStateFilePath = path.join(vaultDir, 'platform-state.json');
+  let platformActivationState: Partial<PlatformActivationState> = {
+    mode: 'active',
+    targetName: serverLaunchState.targetName ?? DEFAULT_LAUNCH_TARGET_NAME,
+    activatedAt: new Date().toISOString(),
+    activationCount: 1,
+    lastActivationSummary: `APEX-SYNAPSE Platform Server active for "${serverLaunchState.targetName ?? DEFAULT_LAUNCH_TARGET_NAME}" across 5 service planes and all 18 subsystems.`,
+  };
+  try {
+    if (fs.existsSync(platformStateFilePath)) {
+      const saved = JSON.parse(fs.readFileSync(platformStateFilePath, 'utf8'));
+      if (saved && typeof saved === 'object') {
+        platformActivationState = {
+          mode: saved.mode === 'standby' ? 'standby' : 'active',
+          targetName: sanitizeLaunchTargetName(saved.targetName ?? serverLaunchState.targetName),
+          activatedAt: typeof saved.activatedAt === 'string' ? saved.activatedAt : null,
+          activationCount: Number.isFinite(Number(saved.activationCount))
+            ? Math.max(0, Math.floor(Number(saved.activationCount)))
+            : 1,
+          lastActivationSummary:
+            typeof saved.lastActivationSummary === 'string' && saved.lastActivationSummary.trim()
+              ? saved.lastActivationSummary.trim().slice(0, 320)
+              : platformActivationState.lastActivationSummary,
+        };
+      }
+    }
+  } catch {
+    // Keep clean default active state
+  }
+  function persistPlatformState(next: Partial<PlatformActivationState>): void {
+    try {
+      fs.mkdirSync(vaultDir, { recursive: true });
+      const resolvedVault = path.resolve(vaultDir);
+      const resolvedTarget = path.resolve(platformStateFilePath);
+      if (!resolvedTarget.startsWith(resolvedVault + path.sep)) return;
+      const tmpPath = `${resolvedTarget}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(next, null, 2), 'utf8');
+      fs.renameSync(tmpPath, resolvedTarget);
+    } catch {
+      // Non-fatal persistence error
+    }
+  }
   let lastAiRiseBriefing: AiRiseBriefing | null = null;
   const aiRiseHistory: AiRiseHistoryEntry[] = [];
+  const vibeCheckStateFilePath = path.join(vaultDir, 'vibecheck-state.json');
   const vibeCheckHistory: VibeCheckResult[] = [];
+  let buildOneLockState: VibeCheckBuildOneLockState | null = null;
+  let youtubeDirectLinkState: YouTubeDirectLink | null = null;
+
+  try {
+    if (fs.existsSync(vibeCheckStateFilePath)) {
+      const saved = JSON.parse(fs.readFileSync(vibeCheckStateFilePath, 'utf8'));
+      if (saved && typeof saved === 'object') {
+        if (Array.isArray(saved.history)) {
+          for (const item of saved.history.slice(-12)) {
+            if (item && typeof item.id === 'string' && typeof item.title === 'string') {
+              vibeCheckHistory.push(item as VibeCheckResult);
+            }
+          }
+        }
+        if (saved.buildOneLock && typeof saved.buildOneLock === 'object' && saved.buildOneLock.locked) {
+          buildOneLockState = saved.buildOneLock as VibeCheckBuildOneLockState;
+        }
+        if (
+          saved.youtubeDirectLink &&
+          typeof saved.youtubeDirectLink === 'object' &&
+          saved.youtubeDirectLink.connected &&
+          typeof saved.youtubeDirectLink.canonicalUrl === 'string' &&
+          saved.youtubeDirectLink.canonicalUrl.startsWith('https://www.youtube.com/')
+        ) {
+          youtubeDirectLinkState = saved.youtubeDirectLink as YouTubeDirectLink;
+        }
+      }
+    }
+  } catch {
+    // Keep clean default VibeCheck state
+  }
+
+  function persistVibeCheckState(): void {
+    try {
+      fs.mkdirSync(vaultDir, { recursive: true });
+      const resolvedVault = path.resolve(vaultDir);
+      const resolvedTarget = path.resolve(vibeCheckStateFilePath);
+      if (!resolvedTarget.startsWith(resolvedVault + path.sep)) return;
+      const tmpPath = `${resolvedTarget}.tmp`;
+      fs.writeFileSync(
+        tmpPath,
+        JSON.stringify(
+          {
+            history: vibeCheckHistory.slice(-12),
+            buildOneLock: buildOneLockState,
+            youtubeDirectLink: youtubeDirectLinkState,
+          },
+          null,
+          2
+        ),
+        'utf8'
+      );
+      fs.renameSync(tmpPath, resolvedTarget);
+    } catch {
+      // Non-fatal persistence error
+    }
+  }
+
+  const omegaNexusStateFilePath = path.join(vaultDir, 'omega-nexus-state.json');
+  const omegaExternalProjects: NexusProjectEntry[] = [];
+  let omegaMlState: OmegaMlCoreState = createInitialOmegaMlState();
+  let omegaLockState: OmegaNexusLockState | null = null;
+  let omegaLastBriefing: OmegaNexusBriefing | null = null;
+
+  try {
+    if (fs.existsSync(omegaNexusStateFilePath)) {
+      const saved = JSON.parse(fs.readFileSync(omegaNexusStateFilePath, 'utf8'));
+      if (saved && typeof saved === 'object') {
+        if (Array.isArray(saved.externalProjects)) {
+          for (const item of saved.externalProjects.slice(0, 50)) {
+            if (item && typeof item === 'object' && typeof item.name === 'string') {
+              const checked = sanitizeExternalProjectInput(
+                {
+                  name: item.name,
+                  sourceType:
+                    item.sourceType === 'github' || item.sourceType === 'manifest-json'
+                      ? item.sourceType
+                      : 'manual',
+                  category: item.category,
+                  description: item.description,
+                  capabilities: Array.isArray(item.capabilities) ? item.capabilities : [],
+                  repoUrl: item.repoUrl,
+                  metadataSummary: item.metadataSummary,
+                  verifiedVia: item.verifiedVia,
+                  status: item.status === 'locked' || item.status === 'verified' ? item.status : 'linked',
+                },
+                typeof item.addedAt === 'string' ? item.addedAt : new Date().toISOString(),
+                typeof item.id === 'string' ? item.id : undefined
+              );
+              if (checked.ok) {
+                omegaExternalProjects.push(checked.entry);
+              }
+            }
+          }
+        }
+        if (saved.mlState && typeof saved.mlState === 'object' && saved.mlState.weights) {
+          omegaMlState = {
+            ...createInitialOmegaMlState(),
+            ...saved.mlState,
+            history: Array.isArray(saved.mlState.history) ? saved.mlState.history.slice(-16) : [],
+          };
+        }
+        if (saved.lockState && typeof saved.lockState === 'object' && saved.lockState.locked) {
+          omegaLockState = saved.lockState as OmegaNexusLockState;
+        }
+        if (saved.lastBriefing && typeof saved.lastBriefing === 'object' && typeof saved.lastBriefing.summary === 'string') {
+          omegaLastBriefing = saved.lastBriefing as OmegaNexusBriefing;
+        }
+      }
+    }
+  } catch {
+    // Keep clean default Omega Prime 4.5 Nexus state
+  }
+
+  function persistOmegaNexusState(): void {
+    try {
+      fs.mkdirSync(vaultDir, { recursive: true });
+      const resolvedVault = path.resolve(vaultDir);
+      const resolvedTarget = path.resolve(omegaNexusStateFilePath);
+      if (!resolvedTarget.startsWith(resolvedVault + path.sep)) return;
+      const tmpPath = `${resolvedTarget}.tmp`;
+      fs.writeFileSync(
+        tmpPath,
+        JSON.stringify(
+          {
+            externalProjects: omegaExternalProjects.slice(0, 50),
+            mlState: omegaMlState,
+            lockState: omegaLockState,
+            lastBriefing: omegaLastBriefing,
+          },
+          null,
+          2
+        ),
+        'utf8'
+      );
+      fs.renameSync(tmpPath, resolvedTarget);
+    } catch {
+      // Non-fatal persistence error
+    }
+  }
+
+  const phoneAiHubStateFilePath = path.join(vaultDir, 'phone-ai-hub-state.json');
+  const validBuiltInAppIds = new Set(BUILT_IN_PHONE_AI_APPS.map((a) => a.id));
+  const phoneAiLinkedBuiltInIds = new Set<string>(DEFAULT_LINKED_APP_IDS);
+  const phoneAiCustomApps: HubAppEntry[] = [];
+  let phoneAiCombineState: PhoneAiHubCombineState | null = null;
+
+  try {
+    if (fs.existsSync(phoneAiHubStateFilePath)) {
+      const saved = JSON.parse(fs.readFileSync(phoneAiHubStateFilePath, 'utf8'));
+      if (saved && typeof saved === 'object') {
+        if (Array.isArray(saved.linkedBuiltInIds)) {
+          phoneAiLinkedBuiltInIds.clear();
+          for (const id of saved.linkedBuiltInIds) {
+            if (typeof id === 'string' && validBuiltInAppIds.has(id)) {
+              phoneAiLinkedBuiltInIds.add(id);
+            }
+          }
+        }
+        if (Array.isArray(saved.customApps)) {
+          for (const item of saved.customApps.slice(0, 80)) {
+            if (item && typeof item === 'object' && typeof item.name === 'string') {
+              const checked = sanitizeCustomHubApp(
+                {
+                  name: item.name,
+                  kind: item.kind === 'ai' ? 'ai' : 'phone',
+                  category: item.category,
+                  description: item.description,
+                  launchUrl: item.launchUrl,
+                  capabilities: Array.isArray(item.capabilities) ? item.capabilities : [],
+                },
+                typeof item.addedAt === 'string' ? item.addedAt : new Date().toISOString(),
+                typeof item.id === 'string' ? item.id : undefined
+              );
+              if (checked.ok) {
+                checked.app.linked = item.linked !== false;
+                phoneAiCustomApps.push(checked.app);
+              }
+            }
+          }
+        }
+        if (saved.combineState && typeof saved.combineState === 'object' && saved.combineState.combined) {
+          phoneAiCombineState = saved.combineState as PhoneAiHubCombineState;
+        }
+      }
+    }
+  } catch {
+    // Keep clean default Mobile & AI Apps Hub state
+  }
+
+  function persistPhoneAiHubState(): void {
+    try {
+      fs.mkdirSync(vaultDir, { recursive: true });
+      const resolvedVault = path.resolve(vaultDir);
+      const resolvedTarget = path.resolve(phoneAiHubStateFilePath);
+      if (!resolvedTarget.startsWith(resolvedVault + path.sep)) return;
+      const tmpPath = `${resolvedTarget}.tmp`;
+      fs.writeFileSync(
+        tmpPath,
+        JSON.stringify(
+          {
+            linkedBuiltInIds: Array.from(phoneAiLinkedBuiltInIds),
+            customApps: phoneAiCustomApps.slice(0, 80),
+            combineState: phoneAiCombineState,
+          },
+          null,
+          2
+        ),
+        'utf8'
+      );
+      fs.renameSync(tmpPath, resolvedTarget);
+    } catch {
+      // Non-fatal persistence error
+    }
+  }
+
+  function sanitizeHttpsThumb(raw: unknown, fallback?: string): string | undefined {
+    if (typeof raw === 'string' && /^https:\/\/(i\.ytimg\.com|yt3\.ggpht\.com|img\.youtube\.com|i9\.ytimg\.com)\//i.test(raw.trim())) {
+      return raw.trim().slice(0, 320);
+    }
+    return fallback;
+  }
+
+  async function resolveAndVerifyYouTubeDirectLink(rawInput: string): Promise<
+    | { ok: true; link: YouTubeDirectLink }
+    | { ok: false; error: string }
+  > {
+    const cleaned = rawInput.trim().slice(0, 300);
+    const parsed = parseYouTubeUrl(cleaned);
+    if (!parsed) {
+      return {
+        ok: false,
+        error:
+          'Enter a valid YouTube video URL, Shorts link, playlist URL, 11-character video ID, Channel ID (UC...), or @handle.',
+      };
+    }
+
+    const directUrls = buildYouTubeDirectLinkUrls({
+      kind: parsed.kind,
+      videoId: parsed.videoId,
+      playlistId: parsed.playlistId,
+      channelId: parsed.channelId,
+      handle: parsed.handle,
+      rawInput: cleaned,
+    });
+    const nowIso = new Date().toISOString();
+
+    if (parsed.kind === 'channel') {
+      let title = parsed.handle || `YouTube Channel (${(parsed.channelId || '').slice(0, 10)})`;
+      let authorName = title;
+      let feedVerified = false;
+      let latestFeedEntries: YouTubeDirectLink['latestFeedEntries'] = [];
+      let verificationNote =
+        'Direct YouTube channel links ready (RSS & live lookup available for UC... Channel IDs).';
+
+      if (parsed.channelId && isValidYouTubeChannelId(parsed.channelId)) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        try {
+          const feedUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(
+            parsed.channelId
+          )}`;
+          const upstream = await fetch(feedUrl, {
+            signal: controller.signal,
+            headers: { 'User-Agent': 'APEX-SYNAPSE-VibeCheck/2.0' },
+          });
+          if (upstream.ok) {
+            const xml = await upstream.text();
+            const entries = parseYouTubeRssXml(xml, 6);
+            if (entries.length > 0) {
+              feedVerified = true;
+              title = entries[0].authorName || title;
+              authorName = entries[0].authorName || authorName;
+              latestFeedEntries = entries.map((e) => ({
+                videoId: e.videoId,
+                title: e.title,
+                authorName: e.authorName,
+                publishedAt: e.publishedAt,
+                watchUrl: e.watchUrl,
+                thumbnailUrl: sanitizeHttpsThumb(e.thumbnailUrl, buildYouTubeThumbnailUrl(e.videoId, 'hqdefault')) || '',
+              }));
+              verificationNote = `Verified directly with YouTube RSS (${entries.length} latest upload${entries.length === 1 ? '' : 's'} synced).`;
+            } else {
+              verificationNote = 'YouTube RSS responded with no public entries; direct channel and Studio links remain active.';
+            }
+          } else {
+            verificationNote = `YouTube RSS returned HTTP ${upstream.status}; direct channel and Studio links remain active.`;
+          }
+        } catch {
+          verificationNote = 'YouTube RSS lookup timed out; direct channel and Studio links remain active.';
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      return {
+        ok: true,
+        link: {
+          connected: true,
+          targetType: directUrls.targetType,
+          canonicalUrl: directUrls.canonicalUrl,
+          channelId: parsed.channelId,
+          handle: parsed.handle,
+          title,
+          authorName,
+          studioUploadUrl: directUrls.studioUploadUrl,
+          channelVideosUrl: directUrls.channelVideosUrl,
+          rssFeedUrl: directUrls.rssFeedUrl,
+          oembedVerified: false,
+          feedVerified,
+          feedEntriesCount: latestFeedEntries.length,
+          latestFeedEntries,
+          verificationNote,
+          lastLinkedAt: nowIso,
+        },
+      };
+    }
+
+    // Video, Short, or Playlist -> strictly allowlisted public YouTube oEmbed check
+    let title =
+      parsed.kind === 'playlist'
+        ? `YouTube Playlist (${parsed.playlistId})`
+        : `YouTube Video (${parsed.videoId})`;
+    let authorName = 'YouTube Creator';
+    let thumbnailUrl = parsed.videoId
+      ? buildYouTubeThumbnailUrl(parsed.videoId, 'hqdefault')
+      : undefined;
+    let oembedVerified = false;
+    let verificationNote = 'Direct YouTube link saved; oEmbed metadata unavailable right now.';
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const oembedEndpoint = `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(
+        directUrls.canonicalUrl
+      )}`;
+      const upstream = await fetch(oembedEndpoint, {
+        signal: controller.signal,
+        headers: { 'User-Agent': 'APEX-SYNAPSE-VibeCheck/2.0' },
+      });
+      if (upstream.ok) {
+        const data = (await upstream.json()) as {
+          title?: string;
+          author_name?: string;
+          thumbnail_url?: string;
+        };
+        title = (data.title || title).trim().slice(0, 180);
+        authorName = (data.author_name || authorName).trim().slice(0, 100);
+        thumbnailUrl = sanitizeHttpsThumb(data.thumbnail_url, thumbnailUrl);
+        oembedVerified = true;
+        verificationNote = 'Verified directly with live YouTube oEmbed metadata.';
+      } else {
+        verificationNote = `YouTube oEmbed returned HTTP ${upstream.status}; direct watch, embed, and Studio links remain active.`;
+      }
+    } catch {
+      verificationNote = 'YouTube oEmbed lookup timed out; direct watch, embed, and Studio links remain active.';
+    } finally {
+      clearTimeout(timer);
+    }
+
+    return {
+      ok: true,
+      link: {
+        connected: true,
+        targetType: directUrls.targetType,
+        canonicalUrl: directUrls.canonicalUrl,
+        videoId: parsed.videoId,
+        playlistId: parsed.playlistId,
+        title,
+        authorName,
+        thumbnailUrl,
+        embedUrl: directUrls.embedUrl,
+        shortsUrl: directUrls.shortsUrl,
+        studioUploadUrl: directUrls.studioUploadUrl,
+        oembedVerified,
+        feedVerified: false,
+        feedEntriesCount: 0,
+        latestFeedEntries: [],
+        verificationNote,
+        lastLinkedAt: nowIso,
+      },
+    };
+  }
+
+  function computeAndStoreBuildOneLock(options: {
+    req?: express.Request;
+    targetName?: string;
+    incrementLockCount?: boolean;
+  }): VibeCheckBuildOneLockState {
+    const platform = getPlatformSnapshot(options.req);
+    const aiRise = getAiRiseSnapshot(options.req);
+    const burnSnap = getBurnNoticeAiSnapshot();
+    const maSnap = multiAgentSupervisor.getSnapshot();
+    const nowIso = new Date().toISOString();
+    const targetName = sanitizeLaunchTargetName(
+      options.targetName ?? platform.activation.targetName
+    );
+    const chainsValid =
+      burnSnap.metrics.internal.chainValid && burnSnap.metrics.agency.chainValid;
+    const latestCheckId =
+      vibeCheckHistory.length > 0
+        ? vibeCheckHistory[vibeCheckHistory.length - 1].id
+        : null;
+    const linkedYouTubeUrl = youtubeDirectLinkState?.connected
+      ? youtubeDirectLinkState.canonicalUrl
+      : null;
+
+    const canonicalPayload = buildLockInCanonicalPayload({
+      targetName,
+      platformVersion: platform.schemaVersion,
+      readinessScore: platform.readinessScore,
+      planesOnline: platform.totals.planesOnline,
+      planesTotal: platform.totals.planesTotal,
+      servicesOnline: platform.totals.servicesOnline,
+      servicesTotal: platform.totals.servicesTotal,
+      routeGroups: platform.totals.routeGroups,
+      onlineLinksCount: platform.totals.onlineLinksCount,
+      totalLinksCount: platform.totals.totalLinksCount,
+      integrityVerified: platform.totals.integrityVerified,
+      integrityTotal: platform.totals.integrityTotal,
+      aiRiseIndex: aiRise.evolutionIndex,
+      mlGeneration: maSnap.state.learning?.learningGeneration ?? 0,
+      burnRiskScore: burnSnap.metrics.burnRiskScore,
+      chainsValid,
+      linkedYouTubeUrl,
+      latestCheckId,
+    });
+    const lockDigest = crypto.createHash('sha256').update(canonicalPayload).digest('hex');
+    const digestShort = lockDigest.slice(0, 8);
+    const prevCount = buildOneLockState?.lockCount ?? 0;
+    const lockCount = options.incrementLockCount === false ? Math.max(1, prevCount) : prevCount + 1;
+    const lockId = `lock-b1-${digestShort}`;
+    const ytText = youtubeDirectLinkState?.connected
+      ? ` & linked directly to YouTube (${youtubeDirectLinkState.targetType}: ${youtubeDirectLinkState.title})`
+      : '';
+    const summary = `Build One (${platform.totals.servicesOnline}/${platform.totals.servicesTotal} subsystems, ${platform.totals.planesOnline}/${platform.totals.planesTotal} planes, ${platform.readinessScore}/100) locked into VibeCheck AI #${digestShort} for "${targetName}"${ytText}.`;
+
+    buildOneLockState = {
+      locked: true,
+      lockId,
+      lockDigest,
+      digestShort,
+      lockedAt: nowIso,
+      lockCount,
+      targetName,
+      platformVersion: platform.schemaVersion,
+      readinessScore: platform.readinessScore,
+      planesOnline: platform.totals.planesOnline,
+      planesTotal: platform.totals.planesTotal,
+      servicesOnline: platform.totals.servicesOnline,
+      servicesTotal: platform.totals.servicesTotal,
+      routeGroups: platform.totals.routeGroups,
+      onlineLinksCount: platform.totals.onlineLinksCount,
+      totalLinksCount: platform.totals.totalLinksCount,
+      integrityVerified: platform.totals.integrityVerified,
+      integrityTotal: platform.totals.integrityTotal,
+      aiRiseIndex: aiRise.evolutionIndex,
+      mlGeneration: maSnap.state.learning?.learningGeneration ?? 0,
+      burnRiskScore: burnSnap.metrics.burnRiskScore,
+      chainsValid,
+      linkedYouTubeUrl,
+      summary,
+    };
+    persistVibeCheckState();
+    return buildOneLockState;
+  }
+
   const unifiedStreamClients = new Map<string, express.Response>();
   const UNIFIED_STREAM_MAX_CLIENTS = 50;
 
@@ -5547,10 +6112,43 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
         name: 'YouTube Labs VibeCheck AI Coach',
         group: 'intelligence',
         apiPrefix: '/api/youtube/vibe-check/*',
-        protocol: 'YouTube oEmbed / Gemini',
-        status: vibeCheckHistory.length > 0 ? 'online' : 'configured',
-        detail: `${vibeCheckHistory.length} check(s) run · ${geminiReady ? 'Gemini live' : 'deterministic coach'}`,
+        protocol: 'Build-One Lock / oEmbed / Gemini',
+        status: buildOneLockState?.locked || vibeCheckHistory.length > 0 ? 'online' : 'configured',
+        detail: `${buildOneLockState?.locked ? `Locked #${buildOneLockState.digestShort}` : 'Unlocked'} · ${youtubeDirectLinkState?.connected ? `YT linked (${youtubeDirectLinkState.targetType})` : 'YT link ready'} · ${vibeCheckHistory.length} check(s)`,
         linkedTab: 'youtube',
+      },
+      {
+        id: 'srv-platform-server',
+        name: 'APEX-SYNAPSE Platform Server',
+        group: 'gateway',
+        apiPrefix: '/api/platform/*',
+        protocol: 'OpenAPI 3.1 / Well-Known',
+        status: platformActivationState.mode === 'active' ? 'online' : 'configured',
+        detail: `v2.0.0 · 5 planes · ${platformApiRequestsTotal} API reqs · target ${sanitizeLaunchTargetName(platformActivationState.targetName)}`,
+        linkedTab: 'framework-network',
+        realtimeStream: '/api/unified-server/stream',
+      },
+      {
+        id: 'srv-omega-nexus',
+        name: 'Omega Prime 4.5 Nexus & ML Core',
+        group: 'intelligence',
+        apiPrefix: '/api/omega-nexus/*',
+        protocol: 'Adaptive ML / SHA-256 Lock',
+        status: omegaLockState?.locked || omegaMlState.epoch > 0 ? 'online' : 'configured',
+        detail: `${omegaLockState?.locked ? `Locked #${omegaLockState.digestShort}` : 'Ready'} · ML Epoch ${omegaMlState.epoch} · ${18 + omegaExternalProjects.length} projects`,
+        linkedTab: 'framework-network',
+        realtimeStream: '/api/unified-server/stream',
+      },
+      {
+        id: 'srv-phone-ai-hub',
+        name: 'Mobile & AI Apps Integration Hub',
+        group: 'integrations',
+        apiPrefix: '/api/phone-ai-hub/*',
+        protocol: 'HTTPS Launcher / Nexus Bridge',
+        status: phoneAiCombineState?.combined ? 'online' : 'configured',
+        detail: `${phoneAiCombineState?.combined ? `Combined #${phoneAiCombineState.digestShort}` : 'Ready'} · ${getPhoneAiHubSnapshot().counts.totalLinked} apps linked`,
+        linkedTab: 'framework-network',
+        realtimeStream: '/api/unified-server/stream',
       },
     ];
   }
@@ -5632,6 +6230,107 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
     return evaluateVibeCheckHubSnapshot({
       history: vibeCheckHistory,
       geminiPowered: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      buildOneLock: buildOneLockState,
+      youtubeDirectLink: youtubeDirectLinkState,
+    });
+  }
+
+  function getPlatformSnapshot(req?: express.Request): PlatformServerSnapshot {
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    const mem = process.memoryUsage();
+    return evaluatePlatformServerSnapshot({
+      unifiedServer,
+      activation: platformActivationState,
+      runtime: {
+        nodeVersion: process.version,
+        osPlatform: process.platform,
+        arch: process.arch,
+        uptimeSec: Math.max(0, Math.floor(process.uptime())),
+        memoryRssMb: Math.max(0, Math.round((mem.rss / (1024 * 1024)) * 10) / 10),
+        memoryHeapUsedMb: Math.max(0, Math.round((mem.heapUsed / (1024 * 1024)) * 10) / 10),
+        apiRequestsTotal: platformApiRequestsTotal,
+        apiErrorsTotal: platformApiErrorsTotal,
+        activeStreamWatchers: unifiedStreamClients.size,
+        startedAt: platformStartedAtIso,
+      },
+    });
+  }
+
+  function buildOmegaNexusSignals(req?: express.Request): OmegaNexusSignals {
+    const fwSnap = frameworkNetwork.verify(false);
+    const maSnap = multiAgentSupervisor.getSnapshot();
+    const burnSnap = getBurnNoticeAiSnapshot();
+    const unifiedSnap = getUnifiedServerSnapshot(req);
+    const aiRiseSnap = getAiRiseSnapshot(req);
+    const vibeSnap = getVibeCheckSnapshot();
+    return {
+      servicesOnline: unifiedSnap.servicesOnline,
+      servicesTotal: unifiedSnap.servicesTotal,
+      onlineLinksCount: unifiedSnap.onlineLinksCount,
+      totalLinksCount: unifiedSnap.totalLinksCount,
+      integrityVerified: fwSnap.verifiedCount,
+      integrityTotal: fwSnap.totalFilesChecked,
+      chainsValid: burnSnap.metrics.internal.chainValid && burnSnap.metrics.agency.chainValid,
+      aiRiseIndex: aiRiseSnap.evolutionIndex,
+      mlGeneration: maSnap.state.learning?.learningGeneration ?? 0,
+      mlConfidencePct: Math.round((maSnap.state.learning?.averageConfidence ?? 0) * 100),
+      vibeCheckLocked: Boolean(vibeSnap.buildOneLock?.locked),
+      youtubeDirectConnected: Boolean(vibeSnap.youtubeDirectLink?.connected),
+      platformActive: platformActivationState.mode === 'active',
+      routeGroups: unifiedSnap.routeGroupCount,
+      targetName: sanitizeLaunchTargetName(platformActivationState.targetName || serverLaunchState.targetName),
+      vibeCheckDigestShort: vibeSnap.buildOneLock?.digestShort ?? null,
+    };
+  }
+
+  function getOmegaNexusSnapshot(req?: express.Request): OmegaNexusSnapshot {
+    return evaluateOmegaNexusSnapshot({
+      externalProjects: omegaExternalProjects,
+      signals: buildOmegaNexusSignals(req),
+      mlState: omegaMlState,
+      lockState: omegaLockState,
+      lastBriefing: omegaLastBriefing,
+    });
+  }
+
+  function computeAndStoreOmegaNexusLock(req?: express.Request): OmegaNexusSnapshot {
+    const pre = getOmegaNexusSnapshot(req);
+    const canonicalStr = JSON.stringify(pre.canonicalLockPayload);
+    const digestSha256 = crypto.createHash('sha256').update(canonicalStr).digest('hex');
+    const digestShort = digestSha256.slice(0, 8);
+    // Mark imported external projects as locked when sealed
+    for (let i = 0; i < omegaExternalProjects.length; i++) {
+      omegaExternalProjects[i] = { ...omegaExternalProjects[i], status: 'locked' };
+    }
+    omegaLockState = {
+      locked: true,
+      digestSha256,
+      digestShort,
+      lockedAt: new Date().toISOString(),
+      lockCount: (omegaLockState?.lockCount ?? 0) + 1,
+      targetName: pre.targetName,
+      lockedProjectCount: pre.counts.totalProjects,
+      stageId: pre.stage.id,
+      mlEpoch: omegaMlState.epoch,
+    };
+    if (omegaLastBriefing && omegaLastBriefing.source === 'deterministic') {
+      omegaLastBriefing = {
+        ...omegaLastBriefing,
+        generatedAt: omegaLockState.lockedAt ?? new Date().toISOString(),
+        headline: `${pre.stage.label} — ML Epoch ${omegaMlState.epoch} sealed (#${digestShort})`,
+        summary: `Unified ${pre.counts.totalProjects} projects (${pre.counts.builtInProjects} built-in workspace + ${pre.counts.externalProjects} imported external) across ${pre.counts.categoriesCovered} domains under target "${pre.targetName}". Nexus readiness is ${pre.nexusReadinessScore}/100 with ML Core Index ${pre.mlCoreIndex}/100, MSE loss ${omegaMlState.mseLoss.toFixed(4)}, and ${omegaMlState.confidencePct}% confidence.`,
+      };
+    }
+    persistOmegaNexusState();
+    return getOmegaNexusSnapshot(req);
+  }
+
+  function getPhoneAiHubSnapshot(): PhoneAiHubSnapshot {
+    return evaluatePhoneAiHubSnapshot({
+      linkedBuiltInIds: Array.from(phoneAiLinkedBuiltInIds),
+      customApps: phoneAiCustomApps,
+      combineState: phoneAiCombineState,
+      targetName: sanitizeLaunchTargetName(platformActivationState.targetName || serverLaunchState.targetName),
     });
   }
 
@@ -5640,7 +6339,10 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
     const unifiedSnap = getUnifiedServerSnapshot();
     const aiRiseSnap = getAiRiseSnapshot();
     const vibeSnap = getVibeCheckSnapshot();
-    return `${multiAgentSupervisor.getAiContextSummary()} ${buildConnectivityContextLine(lastConnectivitySnapshot)} ${buildBurnNoticeAiContextLine(burnSnap.metrics)} ${buildUnifiedServerContextLine(unifiedSnap)} ${buildAiRiseContextLine(aiRiseSnap)} ${buildVibeCheckContextLine(vibeSnap)}`;
+    const platformSnap = getPlatformSnapshot();
+    const omegaSnap = getOmegaNexusSnapshot();
+    const phoneAiSnap = getPhoneAiHubSnapshot();
+    return `${multiAgentSupervisor.getAiContextSummary()} ${buildConnectivityContextLine(lastConnectivitySnapshot)} ${buildBurnNoticeAiContextLine(burnSnap.metrics)} ${buildUnifiedServerContextLine(unifiedSnap)} ${buildAiRiseContextLine(aiRiseSnap)} ${buildVibeCheckContextLine(vibeSnap)} ${buildPlatformContextLine(platformSnap)} ${buildOmegaNexusContextLine(omegaSnap)} ${buildPhoneAiHubContextLine(phoneAiSnap)}`;
   };
 
   app.get('/api/multi-agents/status', (_req, res) => {
@@ -6308,8 +7010,12 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
 
       const unifiedServer = getUnifiedServerSnapshot(req);
       const aiRise = getAiRiseSnapshot(req);
+      if (buildOneLockState?.locked) {
+        computeAndStoreBuildOneLock({ req, targetName, incrementLockCount: false });
+      }
       const vibeCheck = getVibeCheckSnapshot();
       broadcastUnifiedServerEvent('launch', unifiedServer);
+      broadcastUnifiedServerEvent('vibecheck', vibeCheck);
       broadcastUnifiedServerEvent('sync', unifiedServer);
 
       res.json({
@@ -6332,6 +7038,232 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
         error: error?.message || 'Full-on launch execution failed.',
       });
     }
+  });
+
+  // Platform Server Discovery, OpenAPI 3.1.0, Activation & Self-Check Routes
+  app.get(PLATFORM_DISCOVERY_PATH, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(buildPlatformDiscoveryDocument(getPlatformSnapshot(req)));
+  });
+
+  app.get(PLATFORM_OPENAPI_PATH, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(buildPlatformOpenApiSpec(getPlatformSnapshot(req)));
+  });
+
+  app.get('/api/platform/status', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      platform: getPlatformSnapshot(req),
+      unifiedServer: getUnifiedServerSnapshot(req),
+    });
+  });
+
+  app.get('/api/platform/manifest', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const platform = getPlatformSnapshot(req);
+    const unified = getUnifiedServerSnapshot(req);
+    res.json({
+      manifestType: 'apex-synapse-platform-server',
+      generatedAt: platform.generatedAt,
+      discovery: buildPlatformDiscoveryDocument(platform),
+      runtime: platform.runtime,
+      planes: platform.planes,
+      services: unified.services.map((s) => ({
+        id: s.id,
+        name: s.name,
+        group: s.group,
+        apiPrefix: s.apiPrefix,
+        protocol: s.protocol,
+        status: s.status,
+      })),
+      routeGroups: unified.routeGroups,
+    });
+  });
+
+  app.post('/api/platform/activate', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const targetName = sanitizeLaunchTargetName(
+        req.body?.targetName ?? platformActivationState.targetName ?? serverLaunchState.targetName
+      );
+      const activated = await executeConnectAndActivateMl();
+      try {
+        threatMatrix.runPulse();
+      } catch {
+        // non-fatal pulse error
+      }
+      const internalChain = burnNoticeLive.verifyChain();
+      const agencyChain = agencyBurnLive.verifyChain();
+      const nowIso = new Date().toISOString();
+
+      const preUnified = getUnifiedServerSnapshot(req);
+      const nextLaunchCount = (serverLaunchState.launchCount ?? 0) + 1;
+      const nextActivationCount = (platformActivationState.activationCount ?? 0) + 1;
+
+      const summaryText = `Platform Server v2.0.0 activated for "${targetName}" — ${preUnified.servicesOnline}/${preUnified.servicesTotal} subsystems across 5 service planes, ${preUnified.routeGroupCount} route groups, ${activated.connectivity.onlineCount + activated.connectivity.configuredCount}/${activated.connectivity.totalConnectors} online probes (ML Gen ${activated.multiAgent.state.learning?.learningGeneration ?? 0}).`;
+
+      serverLaunchState = {
+        targetName,
+        mode: 'full-launch',
+        launchedAt: nowIso,
+        launchCount: nextLaunchCount,
+        lastLaunchSummary: summaryText,
+      };
+      persistLaunchState(serverLaunchState);
+
+      platformActivationState = {
+        mode: 'active',
+        targetName,
+        activatedAt: nowIso,
+        activationCount: nextActivationCount,
+        lastActivationSummary: summaryText,
+      };
+      persistPlatformState(platformActivationState);
+
+      lastUnifiedSyncAt = nowIso;
+      lastUnifiedSyncSummary = summaryText;
+
+      const unifiedServer = getUnifiedServerSnapshot(req);
+      const platform = getPlatformSnapshot(req);
+      const aiRise = getAiRiseSnapshot(req);
+      if (buildOneLockState?.locked) {
+        computeAndStoreBuildOneLock({ req, targetName, incrementLockCount: false });
+      }
+      const vibeCheck = getVibeCheckSnapshot();
+
+      broadcastUnifiedServerEvent('platform', platform);
+      broadcastUnifiedServerEvent('launch', unifiedServer);
+      broadcastUnifiedServerEvent('vibecheck', vibeCheck);
+      broadcastUnifiedServerEvent('sync', unifiedServer);
+
+      res.json({
+        ok: true,
+        platform,
+        unifiedServer,
+        aiRise,
+        vibeCheck,
+        connectivity: activated.connectivity,
+        framework: activated.framework,
+        burnNoticeAi: activated.burnNoticeAi,
+        chains: {
+          internalValid: internalChain.audit.valid,
+          agencyValid: agencyChain.audit.valid,
+        },
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        ok: false,
+        error: error?.message || 'Platform server activation failed.',
+      });
+    }
+  });
+
+  app.post('/api/platform/probe', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const checks: Array<{ id: string; label: string; path: string; status: 'pass' | 'degraded'; latencyMs: number; detail: string }> = [];
+
+    const t0 = performance.now();
+    const unified = getUnifiedServerSnapshot(req);
+    checks.push({
+      id: 'probe-health',
+      label: 'Liveness & Readiness',
+      path: '/api/health',
+      status: unified.posture === 'online' ? 'pass' : 'degraded',
+      latencyMs: Math.max(0.1, Math.round((performance.now() - t0) * 10) / 10),
+      detail: `${unified.servicesOnline}/${unified.servicesTotal} subsystems · score ${unified.readinessScore}/100`,
+    });
+
+    const t1 = performance.now();
+    const platform = getPlatformSnapshot(req);
+    const discovery = buildPlatformDiscoveryDocument(platform);
+    checks.push({
+      id: 'probe-discovery',
+      label: 'Discovery Document',
+      path: PLATFORM_DISCOVERY_PATH,
+      status: discovery.planes.length === 5 ? 'pass' : 'degraded',
+      latencyMs: Math.max(0.1, Math.round((performance.now() - t1) * 10) / 10),
+      detail: `v${discovery.schemaVersion} · ${discovery.planes.length} planes · target ${discovery.targetName}`,
+    });
+
+    const t2 = performance.now();
+    const spec = buildPlatformOpenApiSpec(platform);
+    const pathCount = Object.keys(spec.paths).length;
+    checks.push({
+      id: 'probe-openapi',
+      label: 'OpenAPI 3.1 Spec',
+      path: PLATFORM_OPENAPI_PATH,
+      status: pathCount >= 10 ? 'pass' : 'degraded',
+      latencyMs: Math.max(0.1, Math.round((performance.now() - t2) * 10) / 10),
+      detail: `OpenAPI ${spec.openapi} · ${pathCount} documented paths`,
+    });
+
+    const t3 = performance.now();
+    const aiRise = getAiRiseSnapshot(req);
+    checks.push({
+      id: 'probe-airise',
+      label: 'AI Rise Matrix',
+      path: '/api/ai-rise/status',
+      status: aiRise.evolutionIndex >= 70 ? 'pass' : 'degraded',
+      latencyMs: Math.max(0.1, Math.round((performance.now() - t3) * 10) / 10),
+      detail: `${aiRise.evolutionIndex}/100 (${aiRise.momentumLabel}) · ${aiRise.activeErasCount}/${aiRise.totalErasCount} eras`,
+    });
+
+    const t4 = performance.now();
+    const vibe = getVibeCheckSnapshot();
+    checks.push({
+      id: 'probe-vibecheck',
+      label: 'YouTube VibeCheck & Link',
+      path: '/api/youtube/vibe-check/status',
+      status: 'pass',
+      latencyMs: Math.max(0.1, Math.round((performance.now() - t4) * 10) / 10),
+      detail: `${vibe.buildOneLock?.locked ? `Locked #${vibe.buildOneLock.digestShort}` : 'Unlocked'} · ${vibe.youtubeDirectLink?.connected ? `YT ${vibe.youtubeDirectLink.targetType} linked` : 'no YT link yet'} · ${vibe.totalChecks} check(s)`,
+    });
+
+    const t5 = performance.now();
+    const burnAi = getBurnNoticeAiSnapshot();
+    const chainsValid = burnAi.metrics.internal.chainValid && burnAi.metrics.agency.chainValid;
+    checks.push({
+      id: 'probe-burnai',
+      label: 'Burn Notice & Chains',
+      path: '/api/burn-notice-ai/status',
+      status: chainsValid ? 'pass' : 'degraded',
+      latencyMs: Math.max(0.1, Math.round((performance.now() - t5) * 10) / 10),
+      detail: `Chains ${chainsValid ? 'valid' : 'check'} · risk ${burnAi.metrics.burnRiskScore}/100`,
+    });
+
+    const t6 = performance.now();
+    const omegaSnap = getOmegaNexusSnapshot(req);
+    checks.push({
+      id: 'probe-omega-nexus',
+      label: 'Omega Prime 4.5 Nexus',
+      path: '/api/omega-nexus/status',
+      status: omegaSnap.nexusReadinessScore >= 75 ? 'pass' : 'degraded',
+      latencyMs: Math.max(0.1, Math.round((performance.now() - t6) * 10) / 10),
+      detail: `${omegaSnap.stage.label} · ${omegaSnap.nexusReadinessScore}/100 · ${omegaSnap.counts.totalProjects} projects · ${omegaSnap.lockState.locked ? `#${omegaSnap.lockState.digestShort}` : 'unlocked'}`,
+    });
+
+    const t7 = performance.now();
+    const phoneAiSnap = getPhoneAiHubSnapshot();
+    checks.push({
+      id: 'probe-phone-ai-hub',
+      label: 'Mobile & AI Apps Hub',
+      path: '/api/phone-ai-hub/status',
+      status: 'pass',
+      latencyMs: Math.max(0.1, Math.round((performance.now() - t7) * 10) / 10),
+      detail: `${phoneAiSnap.counts.phoneLinked} phone · ${phoneAiSnap.counts.aiLinked} AI · ${phoneAiSnap.counts.workspaceAiLinked} build AI · ${phoneAiSnap.combineState.combined ? `#${phoneAiSnap.combineState.digestShort}` : 'ready'}`,
+    });
+
+    const passed = checks.filter((c) => c.status === 'pass').length;
+    res.json({
+      ok: true,
+      checkedAt: new Date().toISOString(),
+      passed,
+      total: checks.length,
+      checks,
+      platform,
+    });
   });
 
   // AI Rise & 6-Era Evolution Integration Routes
@@ -6584,7 +7516,12 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
       let finalResult: VibeCheckResult = baseline;
       if (ai) {
         try {
-          const prompt = buildVibeCheckPrompt({ input, baseline, metadata });
+          const prompt = buildVibeCheckPrompt({
+            input,
+            baseline,
+            metadata,
+            buildOneLock: buildOneLockState,
+          });
           let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
           const interaction = await Promise.race([
             ai.interactions.create({
@@ -6618,18 +7555,55 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
         }
       }
 
+      if (buildOneLockState?.locked) {
+        finalResult = attachBuildOneLockToResult(finalResult, buildOneLockState);
+      }
+
+      if (metadata && metadata.groundedVia === 'youtube-oembed') {
+        const directUrls = buildYouTubeDirectLinkUrls({
+          kind: metadata.videoId ? 'video' : 'playlist',
+          videoId: metadata.videoId,
+          rawInput: input.url,
+        });
+        youtubeDirectLinkState = {
+          connected: true,
+          targetType: directUrls.targetType,
+          canonicalUrl: metadata.canonicalUrl,
+          videoId: metadata.videoId,
+          title: metadata.title,
+          authorName: metadata.authorName,
+          thumbnailUrl: sanitizeHttpsThumb(metadata.thumbnailUrl),
+          embedUrl: directUrls.embedUrl,
+          shortsUrl: directUrls.shortsUrl,
+          studioUploadUrl: directUrls.studioUploadUrl,
+          oembedVerified: true,
+          feedVerified: false,
+          feedEntriesCount: 0,
+          latestFeedEntries: [],
+          verificationNote: 'Auto-linked from VibeCheck live YouTube oEmbed check.',
+          lastLinkedAt: new Date().toISOString(),
+        };
+      }
+
       vibeCheckHistory.push(finalResult);
       if (vibeCheckHistory.length > 12) {
         vibeCheckHistory.splice(0, vibeCheckHistory.length - 12);
       }
+      if (buildOneLockState?.locked) {
+        computeAndStoreBuildOneLock({ req, incrementLockCount: false });
+      } else {
+        persistVibeCheckState();
+      }
 
       const unifiedServer = getUnifiedServerSnapshot(req);
+      const vibeCheck = getVibeCheckSnapshot();
+      broadcastUnifiedServerEvent('vibecheck', vibeCheck);
       broadcastUnifiedServerEvent('sync', unifiedServer);
 
       res.json({
         ok: true,
         result: finalResult,
-        vibeCheck: getVibeCheckSnapshot(),
+        vibeCheck,
         unifiedServer,
         metadataNote,
       });
@@ -6641,14 +7615,673 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
     }
   });
 
+  app.post('/api/youtube/vibe-check/lock-in', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const body = req.body || {};
+      const targetName = sanitizeLaunchTargetName(
+        body.targetName ?? platformActivationState.targetName ?? serverLaunchState.targetName
+      );
+      const rawYouTubeUrl =
+        typeof body.youtubeUrl === 'string' && body.youtubeUrl.trim()
+          ? body.youtubeUrl.trim()
+          : '';
+
+      // If caller provided a YouTube URL, validate it BEFORE running heavy sync
+      if (rawYouTubeUrl && !parseYouTubeUrl(rawYouTubeUrl)) {
+        return res.status(400).json({
+          ok: false,
+          error:
+            'Provide a valid public YouTube video, Shorts, playlist, Channel ID (UC...), or @handle URL (or leave blank to lock Build One first).',
+        });
+      }
+
+      const activated = await executeConnectAndActivateMl();
+      try {
+        threatMatrix.runPulse();
+      } catch {
+        // non-fatal pulse error
+      }
+      const internalChain = burnNoticeLive.verifyChain();
+      const agencyChain = agencyBurnLive.verifyChain();
+      const nowIso = new Date().toISOString();
+
+      let youtubeLinkWarning: string | null = null;
+      if (rawYouTubeUrl) {
+        const linked = await resolveAndVerifyYouTubeDirectLink(rawYouTubeUrl);
+        if (linked.ok) {
+          youtubeDirectLinkState = linked.link;
+        } else {
+          youtubeLinkWarning = linked.error;
+        }
+      }
+
+      const preUnified = getUnifiedServerSnapshot(req);
+      const nextLaunchCount = (serverLaunchState.launchCount ?? 0) + 1;
+      const nextActivationCount = (platformActivationState.activationCount ?? 0) + 1;
+      const baseSummary = `Build One unified (${preUnified.servicesOnline}/${preUnified.servicesTotal} subsystems, 5/5 planes, ${activated.connectivity.onlineCount + activated.connectivity.configuredCount}/${activated.connectivity.totalConnectors} online probes, ML Gen ${activated.multiAgent.state.learning?.learningGeneration ?? 0}) locked into YouTube VibeCheck AI for "${targetName}".`;
+
+      serverLaunchState = {
+        targetName,
+        mode: 'full-launch',
+        launchedAt: nowIso,
+        launchCount: nextLaunchCount,
+        lastLaunchSummary: baseSummary,
+      };
+      persistLaunchState(serverLaunchState);
+
+      platformActivationState = {
+        mode: 'active',
+        targetName,
+        activatedAt: nowIso,
+        activationCount: nextActivationCount,
+        lastActivationSummary: baseSummary,
+      };
+      persistPlatformState(platformActivationState);
+
+      const lockState = computeAndStoreBuildOneLock({
+        req,
+        targetName,
+        incrementLockCount: true,
+      });
+
+      lastUnifiedSyncAt = nowIso;
+      lastUnifiedSyncSummary = lockState.summary;
+
+      const unifiedServer = getUnifiedServerSnapshot(req);
+      const platform = getPlatformSnapshot(req);
+      const aiRise = getAiRiseSnapshot(req);
+      const vibeCheck = getVibeCheckSnapshot();
+
+      broadcastUnifiedServerEvent('platform', platform);
+      broadcastUnifiedServerEvent('launch', unifiedServer);
+      broadcastUnifiedServerEvent('vibecheck', vibeCheck);
+      broadcastUnifiedServerEvent('sync', unifiedServer);
+
+      res.json({
+        ok: true,
+        lock: lockState,
+        youtubeLinkWarning,
+        vibeCheck,
+        platform,
+        unifiedServer,
+        aiRise,
+        connectivity: activated.connectivity,
+        framework: activated.framework,
+        burnNoticeAi: activated.burnNoticeAi,
+        chains: {
+          internalValid: internalChain.audit.valid,
+          agencyValid: agencyChain.audit.valid,
+        },
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        ok: false,
+        error: error?.message || 'Build-One lock-in into VibeCheck failed.',
+      });
+    }
+  });
+
+  app.post('/api/youtube/vibe-check/link-youtube', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+      if (!rawUrl) {
+        return res.status(400).json({
+          ok: false,
+          error:
+            'Enter a YouTube video URL, Shorts link, playlist URL, 11-character video ID, Channel ID (UC...), or @handle.',
+        });
+      }
+
+      const linked = await resolveAndVerifyYouTubeDirectLink(rawUrl);
+      if (!linked.ok) {
+        return res.status(400).json({
+          ok: false,
+          error: linked.error,
+        });
+      }
+
+      youtubeDirectLinkState = linked.link;
+      if (buildOneLockState?.locked) {
+        computeAndStoreBuildOneLock({ req, incrementLockCount: false });
+      } else {
+        persistVibeCheckState();
+      }
+
+      const unifiedServer = getUnifiedServerSnapshot(req);
+      const platform = getPlatformSnapshot(req);
+      const vibeCheck = getVibeCheckSnapshot();
+
+      broadcastUnifiedServerEvent('vibecheck', vibeCheck);
+      broadcastUnifiedServerEvent('platform', platform);
+      broadcastUnifiedServerEvent('sync', unifiedServer);
+
+      res.json({
+        ok: true,
+        youtubeDirectLink: linked.link,
+        vibeCheck,
+        platform,
+        unifiedServer,
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        ok: false,
+        error: error?.message || 'Could not link directly to YouTube.',
+      });
+    }
+  });
+
   app.post('/api/youtube/vibe-check/clear', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     vibeCheckHistory.length = 0;
+    persistVibeCheckState();
     const unifiedServer = getUnifiedServerSnapshot(req);
+    const vibeCheck = getVibeCheckSnapshot();
+    broadcastUnifiedServerEvent('vibecheck', vibeCheck);
     broadcastUnifiedServerEvent('sync', unifiedServer);
     res.json({
       ok: true,
-      vibeCheck: getVibeCheckSnapshot(),
+      vibeCheck,
+      unifiedServer,
+    });
+  });
+
+  // Omega Prime 4.5 Nexus & Adaptive ML Core Engine Routes
+  app.get('/api/omega-nexus/status', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      nexus: getOmegaNexusSnapshot(req),
+    });
+  });
+
+  app.post('/api/omega-nexus/projects/import', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body || {};
+    const mode =
+      body.mode === 'github' || body.mode === 'manifest-json' ? body.mode : 'manual';
+
+    if (omegaExternalProjects.length >= 50) {
+      res.status(400).json({
+        ok: false,
+        error: 'Maximum of 50 imported external projects reached.',
+      });
+      return;
+    }
+
+    const addedEntries: NexusProjectEntry[] = [];
+
+    if (mode === 'manifest-json') {
+      const parsed = parseProjectManifestJson(body.manifestJson);
+      if (!parsed.ok) {
+        res.status(400).json({ ok: false, error: parsed.error });
+        return;
+      }
+      addedEntries.push(...parsed.entries);
+    } else if (mode === 'github') {
+      const parsedRepo = parseGitHubRepoUrl(body.repoUrl);
+      if (!parsedRepo) {
+        res.status(400).json({
+          ok: false,
+          error: 'Enter a valid public https://github.com/<owner>/<repo> URL.',
+        });
+        return;
+      }
+      const apiUrl = `https://api.github.com/repos/${encodeURIComponent(parsedRepo.owner)}/${encodeURIComponent(parsedRepo.repo)}`;
+      let repoMeta: Record<string, any> | null = null;
+      let fetchWarning: string | null = null;
+      try {
+        const ghRes = await fetch(apiUrl, {
+          headers: {
+            Accept: 'application/vnd.github+json',
+            'User-Agent': 'APEX-SYNAPSE-Omega-Nexus/4.5',
+          },
+          redirect: 'error',
+          signal: AbortSignal.timeout(5000),
+        });
+        if (ghRes.ok) {
+          repoMeta = (await ghRes.json()) as Record<string, any>;
+        } else {
+          fetchWarning = `GitHub returned HTTP ${ghRes.status} (linked as unverified public URL).`;
+        }
+      } catch {
+        fetchWarning = 'Could not reach public GitHub API right now (linked as manual reference).';
+      }
+
+      const rawTopics = Array.isArray(repoMeta?.topics) ? repoMeta.topics : [];
+      const lang = typeof repoMeta?.language === 'string' && repoMeta.language ? repoMeta.language : null;
+      const caps = [
+        ...(lang ? [lang] : []),
+        ...rawTopics.filter((t: unknown): t is string => typeof t === 'string'),
+      ].slice(0, 8);
+      const stars = typeof repoMeta?.stargazers_count === 'number' ? repoMeta.stargazers_count : null;
+      const metaParts = [
+        lang || null,
+        stars !== null ? `${stars} stars` : null,
+        typeof repoMeta?.pushed_at === 'string' ? `updated ${repoMeta.pushed_at.slice(0, 10)}` : null,
+      ].filter(Boolean);
+
+      const entryRes = sanitizeExternalProjectInput({
+        name:
+          (typeof body.name === 'string' && body.name.trim()) ||
+          (typeof repoMeta?.name === 'string' ? repoMeta.name : `${parsedRepo.owner}/${parsedRepo.repo}`),
+        sourceType: 'github',
+        category: body.category,
+        description:
+          (typeof body.description === 'string' && body.description.trim()) ||
+          (typeof repoMeta?.description === 'string' && repoMeta.description.trim()) ||
+          `Public GitHub repository ${parsedRepo.owner}/${parsedRepo.repo}.`,
+        capabilities: caps.length > 0 ? caps : ['github-repo'],
+        repoUrl: parsedRepo.canonicalUrl,
+        verifiedVia: repoMeta ? 'Public GitHub API' : fetchWarning || 'GitHub URL',
+        metadataSummary: metaParts.length > 0 ? metaParts.join(' · ') : parsedRepo.canonicalUrl,
+        status: repoMeta ? 'verified' : 'linked',
+      });
+      if (!entryRes.ok) {
+        res.status(400).json({ ok: false, error: entryRes.error });
+        return;
+      }
+      addedEntries.push(entryRes.entry);
+    } else {
+      const caps =
+        typeof body.capabilities === 'string'
+          ? body.capabilities
+              .split(',')
+              .map((s: string) => s.trim())
+              .filter(Boolean)
+          : Array.isArray(body.capabilities)
+          ? body.capabilities
+          : [];
+      const entryRes = sanitizeExternalProjectInput({
+        name: body.name,
+        sourceType: 'manual',
+        category: body.category,
+        description: body.description,
+        capabilities: caps,
+        repoUrl: body.repoUrl,
+        verifiedVia: 'Manual entry',
+        status: 'verified',
+      });
+      if (!entryRes.ok) {
+        res.status(400).json({ ok: false, error: entryRes.error });
+        return;
+      }
+      addedEntries.push(entryRes.entry);
+    }
+
+    let addedCount = 0;
+    for (const entry of addedEntries) {
+      if (omegaExternalProjects.length >= 50) break;
+      const existingIdx = omegaExternalProjects.findIndex((p) => p.id === entry.id);
+      if (existingIdx >= 0) {
+        omegaExternalProjects[existingIdx] = entry;
+      } else {
+        omegaExternalProjects.push(entry);
+        addedCount += 1;
+      }
+    }
+
+    persistOmegaNexusState();
+    const nexus = getOmegaNexusSnapshot(req);
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    const platform = getPlatformSnapshot(req);
+    broadcastUnifiedServerEvent('omega-nexus', nexus);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+
+    res.json({
+      ok: true,
+      importedCount: addedEntries.length,
+      newCount: addedCount,
+      nexus,
+      unifiedServer,
+      platform,
+    });
+  });
+
+  app.delete('/api/omega-nexus/projects/:id', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rawId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    if (!rawId || !rawId.startsWith('ext-')) {
+      res.status(400).json({
+        ok: false,
+        error: 'Only user-imported external projects can be removed.',
+      });
+      return;
+    }
+    const idx = omegaExternalProjects.findIndex((p) => p.id === rawId);
+    if (idx === -1) {
+      res.status(404).json({ ok: false, error: 'External project not found.' });
+      return;
+    }
+    omegaExternalProjects.splice(idx, 1);
+    persistOmegaNexusState();
+    const nexus = getOmegaNexusSnapshot(req);
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('omega-nexus', nexus);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+    res.json({ ok: true, removedId: rawId, nexus, unifiedServer });
+  });
+
+  app.post('/api/omega-nexus/lock-in', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const nexus = computeAndStoreOmegaNexusLock(req);
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    const platform = getPlatformSnapshot(req);
+    broadcastUnifiedServerEvent('omega-nexus', nexus);
+    broadcastUnifiedServerEvent('platform', platform);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+    res.json({ ok: true, nexus, platform, unifiedServer });
+  });
+
+  app.post('/api/omega-nexus/evolve', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const targetName = sanitizeLaunchTargetName(
+        req.body?.targetName || platformActivationState.targetName || serverLaunchState.targetName
+      );
+      serverLaunchState.targetName = targetName;
+      platformActivationState.targetName = targetName;
+      platformActivationState.mode = 'active';
+      persistPlatformState(platformActivationState);
+
+      let activated: Awaited<ReturnType<typeof executeConnectAndActivateMl>> | null = null;
+      try {
+        activated = await executeConnectAndActivateMl();
+      } catch {
+        // Proceed with current live telemetry if external probes fail
+      }
+
+      const signals = buildOmegaNexusSignals(req);
+      omegaMlState = runOmegaMlEvolutionStep(
+        omegaMlState,
+        getOmegaNexusSnapshot(req).projects,
+        signals,
+        new Date().toISOString()
+      );
+
+      // Seal all projects together with SHA-256 and persist
+      let nexus = computeAndStoreOmegaNexusLock(req);
+
+      // Keep Build-One <-> VibeCheck lock aligned if already locked
+      if (buildOneLockState?.locked) {
+        computeAndStoreBuildOneLock({ req, targetName, incrementLockCount: false });
+      }
+
+      const deterministicBriefing: OmegaNexusBriefing = {
+        generatedAt: new Date().toISOString(),
+        source: 'deterministic',
+        headline: `${nexus.stage.label} — ML Epoch ${omegaMlState.epoch} sealed (#${nexus.lockState.digestShort})`,
+        summary: `Unified ${nexus.counts.totalProjects} projects (${nexus.counts.builtInProjects} built-in workspace + ${nexus.counts.externalProjects} imported external) across ${nexus.counts.categoriesCovered} domains under target "${targetName}". Nexus readiness is ${nexus.nexusReadinessScore}/100 with ML Core Index ${nexus.mlCoreIndex}/100, MSE loss ${omegaMlState.mseLoss.toFixed(4)}, and ${omegaMlState.confidencePct}% confidence.`,
+        nextActions: [
+          nexus.counts.externalProjects === 0
+            ? 'Import any separate external projects via GitHub URL, JSON manifest, or manual entry to include them in the Nexus seal.'
+            : `All ${nexus.counts.externalProjects} imported external project(s) are locked under digest #${nexus.lockState.digestShort}.`,
+          signals.integrityVerified < signals.integrityTotal
+            ? 'Re-lock SHA-256 baseline to restore 100% core file integrity verification.'
+            : 'Core SHA-256 integrity baseline is verified with zero drift.',
+          signals.youtubeDirectConnected
+            ? 'Direct YouTube link is active and aligned with your VibeCheck lock.'
+            : 'Connect a public YouTube video, Short, or channel in VibeCheck to maximize lock alignment.',
+        ],
+      };
+
+      let briefing = deterministicBriefing;
+      if (ai && req.body?.includeAiBrief !== false) {
+        try {
+          const prompt = `Provide a concise 2-sentence engineering status summary for "${nexus.nexusName}" (Epoch ${omegaMlState.epoch}, target "${targetName}"). Real telemetry: ${nexus.counts.totalProjects} unified projects (${nexus.counts.builtInProjects} built-in, ${nexus.counts.externalProjects} imported external), readiness ${nexus.nexusReadinessScore}/100, ML Core ${nexus.mlCoreIndex}/100, MSE loss ${omegaMlState.mseLoss.toFixed(4)}, SHA-256 integrity ${signals.integrityVerified}/${signals.integrityTotal}, VibeCheck ${signals.vibeCheckLocked ? 'locked' : 'unlocked'}, YouTube direct link ${signals.youtubeDirectConnected ? 'connected' : 'ready'}. Do not invent any external projects or claim access to private accounts.`;
+          let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+          const interaction = await Promise.race([
+            ai.interactions.create({
+              model: GEMINI_HELIUM_MODEL,
+              input: prompt,
+              store: false,
+            }),
+            new Promise<never>((_, reject) => {
+              timeoutHandle = setTimeout(() => reject(new Error('Nexus brief timeout')), 5000);
+            }),
+          ]).finally(() => {
+            if (timeoutHandle) clearTimeout(timeoutHandle);
+          });
+          const rawText =
+            typeof (interaction as any)?.output_text === 'string'
+              ? (interaction as any).output_text
+              : '';
+          if (rawText.trim()) {
+            briefing = {
+              ...deterministicBriefing,
+              source: 'gemini',
+              summary: rawText.trim().slice(0, 600),
+            };
+          }
+        } catch {
+          briefing = deterministicBriefing;
+        }
+      }
+
+      omegaLastBriefing = briefing;
+      persistOmegaNexusState();
+      nexus = getOmegaNexusSnapshot(req);
+
+      const unifiedServer = getUnifiedServerSnapshot(req);
+      const platform = getPlatformSnapshot(req);
+      const aiRise = getAiRiseSnapshot(req);
+      lastUnifiedSyncAt = new Date().toISOString();
+      lastUnifiedSyncSummary = `Omega Prime 4.5 Nexus evolved (Epoch ${omegaMlState.epoch}) & locked #${nexus.lockState.digestShort} across ${nexus.counts.totalProjects} projects.`;
+
+      broadcastUnifiedServerEvent('omega-nexus', nexus);
+      broadcastUnifiedServerEvent('platform', platform);
+      broadcastUnifiedServerEvent('ai-rise', aiRise);
+      broadcastUnifiedServerEvent('sync', unifiedServer);
+
+      res.json({
+        ok: true,
+        nexus,
+        platform,
+        unifiedServer,
+        aiRise,
+        connectivity: activated?.connectivity ?? lastConnectivitySnapshot,
+        framework: activated?.framework ?? frameworkNetwork.verify(false),
+        burnNoticeAi: activated ? getBurnNoticeAiSnapshot() : null,
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        ok: false,
+        error: error?.message || 'Omega Prime 4.5 Nexus evolution failed.',
+      });
+    }
+  });
+
+  // Mobile & AI Apps Integration Hub Routes
+  app.get('/api/phone-ai-hub/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      hub: getPhoneAiHubSnapshot(),
+    });
+  });
+
+  app.post('/api/phone-ai-hub/toggle', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const appId = typeof req.body?.appId === 'string' ? req.body.appId.trim() : '';
+    const linked = Boolean(req.body?.linked);
+    if (!appId) {
+      res.status(400).json({ ok: false, error: 'Missing appId.' });
+      return;
+    }
+    const builtIn = BUILT_IN_PHONE_AI_APPS.find((a) => a.id === appId);
+    if (builtIn) {
+      if (builtIn.kind === 'workspace-ai') {
+        res.status(400).json({ ok: false, error: 'Built-in workspace AI engines stay always active.' });
+        return;
+      }
+      if (linked) phoneAiLinkedBuiltInIds.add(appId);
+      else phoneAiLinkedBuiltInIds.delete(appId);
+    } else {
+      const cust = phoneAiCustomApps.find((a) => a.id === appId);
+      if (!cust) {
+        res.status(404).json({ ok: false, error: 'App not found.' });
+        return;
+      }
+      cust.linked = linked;
+    }
+    persistPhoneAiHubState();
+    const hub = getPhoneAiHubSnapshot();
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('phone-ai-hub', hub);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+    res.json({ ok: true, hub, unifiedServer });
+  });
+
+  app.post('/api/phone-ai-hub/apps/add', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (phoneAiCustomApps.length >= 80) {
+      res.status(400).json({ ok: false, error: 'Maximum of 80 custom apps reached.' });
+      return;
+    }
+    const body = req.body || {};
+    const caps =
+      typeof body.capabilities === 'string'
+        ? body.capabilities.split(',').map((s: string) => s.trim()).filter(Boolean)
+        : Array.isArray(body.capabilities)
+        ? body.capabilities
+        : [];
+    const checked = sanitizeCustomHubApp({
+      name: body.name,
+      kind: body.kind === 'ai' ? 'ai' : 'phone',
+      category: body.category,
+      description: body.description,
+      launchUrl: body.launchUrl,
+      capabilities: caps,
+    });
+    if (!checked.ok) {
+      res.status(400).json({ ok: false, error: checked.error });
+      return;
+    }
+    const existingIdx = phoneAiCustomApps.findIndex((a) => a.id === checked.app.id);
+    if (existingIdx >= 0) {
+      phoneAiCustomApps[existingIdx] = checked.app;
+    } else {
+      phoneAiCustomApps.push(checked.app);
+    }
+    persistPhoneAiHubState();
+    const hub = getPhoneAiHubSnapshot();
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('phone-ai-hub', hub);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+    res.json({ ok: true, added: checked.app, hub, unifiedServer });
+  });
+
+  app.post('/api/phone-ai-hub/apps/import', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const kind: 'phone' | 'ai' = req.body?.kind === 'ai' ? 'ai' : 'phone';
+    const parsed = parseBulkAppList(req.body?.appList, kind);
+    if (!parsed.ok) {
+      res.status(400).json({ ok: false, error: parsed.error });
+      return;
+    }
+    let addedCount = 0;
+    for (const appItem of parsed.apps) {
+      if (phoneAiCustomApps.length >= 80) break;
+      const existingIdx = phoneAiCustomApps.findIndex((a) => a.id === appItem.id);
+      if (existingIdx >= 0) {
+        phoneAiCustomApps[existingIdx].linked = true;
+      } else {
+        phoneAiCustomApps.push(appItem);
+        addedCount += 1;
+      }
+    }
+    persistPhoneAiHubState();
+    const hub = getPhoneAiHubSnapshot();
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('phone-ai-hub', hub);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+    res.json({ ok: true, importedCount: parsed.apps.length, newCount: addedCount, hub, unifiedServer });
+  });
+
+  app.delete('/api/phone-ai-hub/apps/:id', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    const idx = phoneAiCustomApps.findIndex((a) => a.id === id);
+    if (idx === -1) {
+      res.status(404).json({ ok: false, error: 'Custom app not found.' });
+      return;
+    }
+    phoneAiCustomApps.splice(idx, 1);
+    persistPhoneAiHubState();
+    const hub = getPhoneAiHubSnapshot();
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('phone-ai-hub', hub);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+    res.json({ ok: true, removedId: id, hub, unifiedServer });
+  });
+
+  app.post('/api/phone-ai-hub/combine', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const preHub = getPhoneAiHubSnapshot();
+    const digestSha256 = crypto
+      .createHash('sha256')
+      .update(JSON.stringify(preHub.canonicalCombinePayload))
+      .digest('hex');
+    const digestShort = digestSha256.slice(0, 8);
+    phoneAiCombineState = {
+      combined: true,
+      digestSha256,
+      digestShort,
+      combinedAt: new Date().toISOString(),
+      combineCount: (phoneAiCombineState?.combineCount ?? 0) + 1,
+      targetName: preHub.targetName,
+      linkedPhoneCount: preHub.counts.phoneLinked,
+      linkedAiCount: preHub.counts.aiLinked,
+      linkedWorkspaceAiCount: preHub.counts.workspaceAiLinked,
+    };
+    persistPhoneAiHubState();
+
+    // Bridge combined phone + AI apps into Omega Prime 4.5 Nexus and seal
+    const linkedPhoneNames = preHub.apps.filter((a) => a.kind === 'phone' && a.linked).map((a) => a.name);
+    const linkedAiNames = preHub.apps.filter((a) => a.kind === 'ai' && a.linked).map((a) => a.name);
+    const bridgeEntryRes = sanitizeExternalProjectInput(
+      {
+        name: 'Mobile & AI Apps Hub Bridge',
+        sourceType: 'manifest-json',
+        category: 'comms',
+        description: `Combined ${preHub.counts.phoneLinked} phone apps, ${preHub.counts.aiLinked} external AI apps, and ${preHub.counts.workspaceAiLinked} workspace AI engines (digest #${digestShort}).`,
+        capabilities: ['phone-apps', 'ai-apps', 'prompt-handoff'],
+        metadataSummary: `Phone: ${linkedPhoneNames.slice(0, 4).join(', ')}${linkedPhoneNames.length > 4 ? ` +${linkedPhoneNames.length - 4}` : ''} · AI: ${linkedAiNames.slice(0, 4).join(', ')}`,
+        verifiedVia: 'Phone & AI Apps Hub',
+        status: 'locked',
+      },
+      new Date().toISOString(),
+      'ext-phone-ai-apps-hub'
+    );
+    if (bridgeEntryRes.ok) {
+      const idx = omegaExternalProjects.findIndex((p) => p.id === 'ext-phone-ai-apps-hub');
+      if (idx >= 0) omegaExternalProjects[idx] = bridgeEntryRes.entry;
+      else omegaExternalProjects.push(bridgeEntryRes.entry);
+    }
+
+    const signals = buildOmegaNexusSignals(req);
+    omegaMlState = runOmegaMlEvolutionStep(
+      omegaMlState,
+      getOmegaNexusSnapshot(req).projects,
+      signals,
+      new Date().toISOString()
+    );
+    const nexus = computeAndStoreOmegaNexusLock(req);
+    const hub = getPhoneAiHubSnapshot();
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    const platform = getPlatformSnapshot(req);
+
+    broadcastUnifiedServerEvent('phone-ai-hub', hub);
+    broadcastUnifiedServerEvent('omega-nexus', nexus);
+    broadcastUnifiedServerEvent('platform', platform);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+
+    res.json({
+      ok: true,
+      hub,
+      nexus,
+      platform,
       unifiedServer,
     });
   });
