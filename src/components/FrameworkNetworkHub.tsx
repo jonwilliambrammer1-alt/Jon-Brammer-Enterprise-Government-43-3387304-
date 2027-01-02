@@ -29,6 +29,9 @@ import { OmegaNexusPanel } from './OmegaNexusPanel';
 import { PhoneAiHubPanel } from './PhoneAiHubPanel';
 import { MasterTriggerBar } from './MasterTriggerBar';
 import { TalkieRadioPanel } from './TalkieRadioPanel';
+import { PublicSafetyScannerPanel } from './PublicSafetyScannerPanel';
+import { DeviceProfilePanel } from './DeviceProfilePanel';
+import { GovProvisioningServerPanel } from './GovProvisioningServerPanel';
 
 export interface FrameworkNetworkHubProps {
   onNavigateTab?: (tabId: NonNullable<BuildNetworkNode['linkedTab']>) => void;
@@ -297,6 +300,27 @@ export const FrameworkNetworkHub: React.FC<FrameworkNetworkHubProps> = ({
 
           {/* Talkie Radio & Standby Gate (Trigger Word or Phone Call Wake) */}
           <TalkieRadioPanel
+            onSyncUpdates={(payload) => {
+              if (payload.unifiedServer) setUnifiedServer(payload.unifiedServer);
+            }}
+          />
+
+          {/* Public Safety Scanner & Law Enforcement Equipment Reference */}
+          <PublicSafetyScannerPanel
+            onSyncUpdates={(payload) => {
+              if (payload.unifiedServer) setUnifiedServer(payload.unifiedServer);
+            }}
+          />
+
+          {/* Samsung Galaxy A37 5G (SM-A376U) Workspace Device Profile */}
+          <DeviceProfilePanel
+            onSyncUpdates={(payload) => {
+              if (payload.unifiedServer) setUnifiedServer(payload.unifiedServer);
+            }}
+          />
+
+          {/* B2G & International Cellular Provisioning Server */}
+          <GovProvisioningServerPanel
             onSyncUpdates={(payload) => {
               if (payload.unifiedServer) setUnifiedServer(payload.unifiedServer);
             }}

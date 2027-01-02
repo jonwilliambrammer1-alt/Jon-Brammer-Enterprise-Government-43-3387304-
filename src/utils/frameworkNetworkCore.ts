@@ -119,6 +119,9 @@ export const INTEGRITY_TARGETS: readonly IntegrityTargetSpec[] = [
   { id: 'ai-apps-catalog', label: 'Global AI Apps Ecosystem Catalog', relativePath: 'src/utils/aiAppsCatalog.ts', layer: 'intelligence' },
   { id: 'master-trigger', label: 'Master Trigger Word Engine', relativePath: 'src/utils/masterTriggerCore.ts', layer: 'orchestration' },
   { id: 'talkie-radio', label: 'Talkie Radio & Standby Gate Core', relativePath: 'src/utils/talkieRadioCore.ts', layer: 'networking' },
+  { id: 'public-safety-scanner', label: 'Public Safety Scanner & Equipment Core', relativePath: 'src/utils/publicSafetyScannerCore.ts', layer: 'networking' },
+  { id: 'device-profile', label: 'Device Profile & Workspace Link Core', relativePath: 'src/utils/deviceProfileCore.ts', layer: 'networking' },
+  { id: 'gov-provisioning', label: 'B2G Cellular Provisioning Server Core', relativePath: 'src/utils/govProvisioningCore.ts', layer: 'orchestration' },
   { id: 'certs', label: 'Certification & EIN Store', relativePath: 'src/data/userDocuments.ts', layer: 'storage' },
 ];
 

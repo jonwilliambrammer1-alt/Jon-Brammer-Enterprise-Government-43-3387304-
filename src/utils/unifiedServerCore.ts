@@ -127,6 +127,9 @@ export const UNIFIED_ROUTE_GROUPS: readonly UnifiedRouteGroup[] = [
   { prefix: '/api/phone-ai-hub/*', label: 'Mobile & AI Apps Integration Hub', category: 'integrations', transport: 'REST + SSE' },
   { prefix: '/api/master-trigger/*', label: 'Master Trigger Word (Apex vibe check)', category: 'gateway', transport: 'REST + SSE' },
   { prefix: '/api/talkie-radio/*', label: 'Talkie Radio & Standby Gate Bridge', category: 'integrations', transport: 'REST + SSE' },
+  { prefix: '/api/safety-scanner/*', label: 'Public Safety Scanner & Equipment Reference', category: 'integrations', transport: 'REST + SSE' },
+  { prefix: '/api/device-profile/*', label: 'Device Profile & Workspace Link (SM-A376U)', category: 'integrations', transport: 'REST + SSE' },
+  { prefix: '/api/gov-provisioning/*', label: 'B2G & International Cellular Provisioning Server', category: 'ledgers', transport: 'REST + SSE' },
 ] as const;
 
 export function sanitizePublicOrigin(rawUrl: string | undefined | null): string | null {

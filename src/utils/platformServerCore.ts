@@ -105,6 +105,9 @@ export const PLATFORM_KEY_ENDPOINTS: readonly PlatformEndpointRef[] = [
   { id: 'ep-phone-ai-hub', label: 'Phone & AI Apps Hub', path: '/api/phone-ai-hub/status', method: 'GET', purpose: 'Linked phone apps, AI apps & prompt handoff' },
   { id: 'ep-master-trigger', label: 'Master Trigger Word', path: '/api/master-trigger/fire', method: 'POST', purpose: 'Fire "Apex vibe check" full orchestration' },
   { id: 'ep-talkie-radio', label: 'Talkie Radio Standby', path: '/api/talkie-radio/status', method: 'GET', purpose: 'PTT radio channels, standby gate & call/word wake' },
+  { id: 'ep-safety-scanner', label: 'Public Safety Scanner', path: '/api/safety-scanner/status', method: 'GET', purpose: 'Public-safety bands, live feed links, equipment reference & field log' },
+  { id: 'ep-device-profile', label: 'Device Profile (SM-A376U)', path: '/api/device-profile/status', method: 'GET', purpose: 'Configured Android device profile, linked subsystems & masked fingerprints' },
+  { id: 'ep-gov-provisioning', label: 'B2G Cellular Provisioning', path: '/api/gov-provisioning/status', method: 'GET', purpose: 'Organization accounts, carrier adapter slots, activation request queue & CSV export' },
 ];
 
 interface PlaneSpec {
@@ -365,6 +368,39 @@ export function buildPlatformOpenApiSpec(snapshot: PlatformServerSnapshot) {
       },
       '/api/talkie-radio/transmit': {
         post: { summary: 'Send a PTT or typed Talkie Radio dispatch message (wakes automatically if trigger phrase matches)', responses: { '200': { description: 'OK' } } },
+      },
+      '/api/safety-scanner/status': {
+        get: { summary: 'Public Safety Scanner bands, verified stream directories, equipment reference catalog & field log', responses: { '200': { description: 'OK' } } },
+      },
+      '/api/safety-scanner/config': {
+        post: { summary: 'Update active band, held bands, squelch, audio mute, or custom public stream URL', responses: { '200': { description: 'OK' } } },
+      },
+      '/api/safety-scanner/log': {
+        post: { summary: 'Record a user-verified equipment sighting, frequency note, or public stream bookmark', responses: { '200': { description: 'OK' } } },
+      },
+      '/api/safety-scanner/log/{id}': {
+        delete: { summary: 'Delete a logged entry from the Public Safety Scanner field log', responses: { '200': { description: 'OK' } } },
+      },
+      '/api/device-profile/status': {
+        get: { summary: 'Configured device profile (Samsung Galaxy A37 5G SM-A376U), linked subsystems & masked identifier status', responses: { '200': { description: 'OK' } } },
+      },
+      '/api/device-profile/save': {
+        post: { summary: 'Update device profile, linked subsystems, or store masked + SHA-256 hashed serial/IMEI fingerprints locally', responses: { '200': { description: 'OK' } } },
+      },
+      '/api/device-profile/clear-identifiers': {
+        post: { summary: 'Remove masked/hashed serial and IMEI fingerprints from local vault state', responses: { '200': { description: 'OK' } } },
+      },
+      '/api/gov-provisioning/status': {
+        get: { summary: 'B2G & international provisioning server accounts, request queue, carrier adapters & hash-chained audit ledger', responses: { '200': { description: 'OK' } } },
+      },
+      '/api/gov-provisioning/accounts': {
+        post: { summary: 'Create a domestic or international government/enterprise organization account', responses: { '200': { description: 'OK' } } },
+      },
+      '/api/gov-provisioning/requests': {
+        post: { summary: 'Queue a cellular activation/provisioning request (masks & SHA-256 hashes IMEI)', responses: { '200': { description: 'OK' } } },
+      },
+      '/api/gov-provisioning/export.csv': {
+        get: { summary: 'Export formula-safe CSV batch manifest for authorized carrier/MVNO handoff', responses: { '200': { description: 'text/csv' } } },
       },
     },
   };

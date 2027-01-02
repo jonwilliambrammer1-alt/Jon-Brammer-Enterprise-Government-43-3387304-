@@ -30,6 +30,9 @@ export type VoiceCommandActionId =
   | 'apex-vibe-check'
   | 'talkie-standby'
   | 'talkie-wake'
+  | 'open-safety-scanner'
+  | 'open-device-profile'
+  | 'open-gov-provisioning'
   | 'stop-listening';
 
 export interface VoiceCommandSpec {
@@ -98,6 +101,36 @@ export const VOICE_COMMAND_SPECS: readonly VoiceCommandSpec[] = [
     category: 'operations',
     phrases: ['talkie radio', 'open talkie', 'apex radio', 'wake up apex', 'wake apex'],
     spokenConfirmation: 'Talkie Radio active. Build awake and ready on primary dispatch.',
+    targetMainTab: 'enterprise',
+    targetApexTab: 'framework-network',
+  },
+  {
+    id: 'open-safety-scanner',
+    label: 'Open Public Safety Scanner & Equipment Reference',
+    description: 'Opens public-safety radio bands, verified stream links, and the law enforcement equipment guide.',
+    category: 'operations',
+    phrases: ['police scanner', 'safety scanner', 'public safety scanner', 'equipment detector', 'police detector'],
+    spokenConfirmation: 'Opening Public Safety Scanner and equipment reference.',
+    targetMainTab: 'enterprise',
+    targetApexTab: 'framework-network',
+  },
+  {
+    id: 'open-device-profile',
+    label: 'Open Samsung Galaxy A37 Device Profile',
+    description: 'Opens the configured SM-A376U device profile and workspace subsystem links.',
+    category: 'operations',
+    phrases: ['device profile', 'galaxy a37', 'samsung galaxy', 'my phone profile', 'link my phone'],
+    spokenConfirmation: 'Opening Samsung Galaxy A37 5G workspace profile.',
+    targetMainTab: 'enterprise',
+    targetApexTab: 'framework-network',
+  },
+  {
+    id: 'open-gov-provisioning',
+    label: 'Open B2G Provisioning Server',
+    description: 'Opens the government and international cellular provisioning workflow server.',
+    category: 'operations',
+    phrases: ['provisioning server', 'government provisioning', 'carrier provisioning', 'international provisioning'],
+    spokenConfirmation: 'Opening B2G and international provisioning server.',
     targetMainTab: 'enterprise',
     targetApexTab: 'framework-network',
   },

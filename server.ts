@@ -309,6 +309,68 @@ import {
   type TalkieTransmission,
   type TalkieWakeSource,
 } from './src/utils/talkieRadioCore.ts';
+import {
+  LE_EQUIPMENT_CATALOG,
+  PUBLIC_SAFETY_BANDS,
+  buildPublicSafetyContextLine,
+  createInitialPublicSafetyState,
+  evaluatePublicSafetySnapshot,
+  sanitizeBandId,
+  sanitizeCustomStreamUrl,
+  sanitizeEquipmentId,
+  sanitizeLogKind,
+  sanitizeScannerText,
+  sanitizeSquelchLevel,
+  type PublicSafetyLogEntry,
+  type PublicSafetyScannerSnapshot,
+  type PublicSafetyScannerState,
+} from './src/utils/publicSafetyScannerCore.ts';
+import {
+  DEFAULT_DEVICE_MODEL,
+  DEFAULT_DEVICE_NAME,
+  buildDeviceProfileContextLine,
+  createInitialDeviceProfileState,
+  evaluateDeviceProfileSnapshot,
+  maskImei,
+  maskSerial,
+  normalizeImeiDigits,
+  sanitizeDeviceSubsystems,
+  sanitizeDeviceText,
+  sanitizeSerialInput,
+  validateImeiLuhn,
+  type DeviceProfileSnapshot,
+  type DeviceProfileState,
+} from './src/utils/deviceProfileCore.ts';
+import {
+  CARRIER_ADAPTER_CATALOG,
+  buildGovProvisioningContextLine,
+  buildProvisioningExportCsv,
+  createInitialGovProvisioningState,
+  evaluateGovProvisioningSnapshot,
+  sanitizeAccountScope,
+  sanitizeCarrierAdapterId,
+  sanitizeCountryCode,
+  sanitizeImeiForQueue,
+  sanitizeProvText,
+  sanitizeProvisioningStatus,
+  sanitizeSimType,
+  type GovAgencyAccount,
+  type GovProvisioningSnapshot,
+  type GovProvisioningState,
+  type ProvisioningAuditEntry,
+  type ProvisioningRequestRecord,
+} from './src/utils/govProvisioningCore.ts';
+import {
+  ESIM_HONEST_NOTICE,
+  ESIM_SPEC_VERSION,
+  buildEsimOrderSpecJson,
+  sanitizeEidForSpec,
+  sanitizeEsimCountry,
+  sanitizeEsimPlanType,
+  sanitizeEsimStandard,
+  sanitizeEsimText,
+  type EsimProfileSpecRecord,
+} from './src/utils/esimProfileCore.ts';
 
 let getActiveMultiAgentContext: () => string = () =>
   'Multi-agent ML and networking mesh initializing.';
@@ -5810,6 +5872,240 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
     }
   }
 
+  const publicSafetyStateFilePath = path.join(vaultDir, 'public-safety-scanner-state.json');
+  let publicSafetyState: PublicSafetyScannerState = createInitialPublicSafetyState();
+
+  try {
+    if (fs.existsSync(publicSafetyStateFilePath)) {
+      const saved = JSON.parse(fs.readFileSync(publicSafetyStateFilePath, 'utf8'));
+      if (saved && typeof saved === 'object') {
+        const validBandIds = new Set(PUBLIC_SAFETY_BANDS.map((b) => b.id));
+        publicSafetyState = {
+          activeBandId: sanitizeBandId(saved.activeBandId),
+          heldBandIds: Array.isArray(saved.heldBandIds)
+            ? saved.heldBandIds
+                .filter((id: unknown): id is string => typeof id === 'string' && validBandIds.has(id))
+                .slice(0, PUBLIC_SAFETY_BANDS.length)
+            : [],
+          mutedAudio: Boolean(saved.mutedAudio),
+          squelchLevel: sanitizeSquelchLevel(saved.squelchLevel),
+          customStreamLabel: sanitizeScannerText(saved.customStreamLabel, 80),
+          customStreamUrl: sanitizeCustomStreamUrl(saved.customStreamUrl),
+          lastScanNote:
+            typeof saved.lastScanNote === 'string' && saved.lastScanNote.trim()
+              ? sanitizeScannerText(saved.lastScanNote, 200)
+              : createInitialPublicSafetyState().lastScanNote,
+          logs: Array.isArray(saved.logs)
+            ? saved.logs
+                .filter((item: any) => item && typeof item.title === 'string')
+                .slice(-60)
+                .map((item: any) => {
+                  const equipmentId = sanitizeEquipmentId(item.equipmentId);
+                  const equipmentSpec = equipmentId
+                    ? LE_EQUIPMENT_CATALOG.find((e) => e.id === equipmentId) ?? null
+                    : null;
+                  return {
+                    id: typeof item.id === 'string' ? item.id.slice(0, 48) : `psl-${Date.now().toString(36)}`,
+                    kind: sanitizeLogKind(item.kind),
+                    title: sanitizeScannerText(item.title, 100) || 'Field entry',
+                    equipmentId,
+                    equipmentName: equipmentSpec ? equipmentSpec.name : null,
+                    frequencyLabel: sanitizeScannerText(item.frequencyLabel, 48),
+                    locationLabel: sanitizeScannerText(item.locationLabel, 80),
+                    notes: sanitizeScannerText(item.notes, 280),
+                    timestamp:
+                      typeof item.timestamp === 'string'
+                        ? item.timestamp
+                        : new Date().toISOString(),
+                  };
+                })
+            : [],
+        };
+      }
+    }
+  } catch {
+    // Keep clean initial Public Safety Scanner state
+  }
+
+  function persistPublicSafetyState(): void {
+    try {
+      fs.mkdirSync(vaultDir, { recursive: true });
+      const resolvedVault = path.resolve(vaultDir);
+      const resolvedTarget = path.resolve(publicSafetyStateFilePath);
+      if (!resolvedTarget.startsWith(resolvedVault + path.sep)) return;
+      const tmpPath = `${resolvedTarget}.tmp`;
+      fs.writeFileSync(
+        tmpPath,
+        JSON.stringify(
+          {
+            ...publicSafetyState,
+            logs: publicSafetyState.logs.slice(-60),
+          },
+          null,
+          2
+        ),
+        'utf8'
+      );
+      fs.renameSync(tmpPath, resolvedTarget);
+    } catch {
+      // Non-fatal persistence error
+    }
+  }
+
+  const deviceProfileStateFilePath = path.join(vaultDir, 'device-profile-state.json');
+  let deviceProfileState: DeviceProfileState = createInitialDeviceProfileState();
+
+  try {
+    if (fs.existsSync(deviceProfileStateFilePath)) {
+      const saved = JSON.parse(fs.readFileSync(deviceProfileStateFilePath, 'utf8'));
+      if (saved && typeof saved === 'object') {
+        deviceProfileState = {
+          deviceName: sanitizeDeviceText(saved.deviceName, 80) || DEFAULT_DEVICE_NAME,
+          modelNumber: sanitizeDeviceText(saved.modelNumber, 40) || DEFAULT_DEVICE_MODEL,
+          platform:
+            saved.platform === 'ios' || saved.platform === 'other' ? saved.platform : 'android',
+          mode:
+            saved.mode === 'configured' || saved.mode === 'standby' ? saved.mode : 'linked',
+          maskedSerial: sanitizeDeviceText(saved.maskedSerial, 32),
+          serialFingerprint: sanitizeDeviceText(saved.serialFingerprint, 16),
+          maskedImei: sanitizeDeviceText(saved.maskedImei, 32),
+          imeiFingerprint: sanitizeDeviceText(saved.imeiFingerprint, 16),
+          imeiLuhnValid: typeof saved.imeiLuhnValid === 'boolean' ? saved.imeiLuhnValid : null,
+          linkedSubsystems: sanitizeDeviceSubsystems(saved.linkedSubsystems),
+          activatedAt: typeof saved.activatedAt === 'string' ? saved.activatedAt : null,
+          lastUpdatedAt: typeof saved.lastUpdatedAt === 'string' ? saved.lastUpdatedAt : null,
+          notes: sanitizeDeviceText(saved.notes, 240),
+        };
+      }
+    }
+  } catch {
+    // Keep clean default SM-A376U workspace profile
+  }
+
+  function persistDeviceProfileState(): void {
+    try {
+      fs.mkdirSync(vaultDir, { recursive: true });
+      const resolvedVault = path.resolve(vaultDir);
+      const resolvedTarget = path.resolve(deviceProfileStateFilePath);
+      if (!resolvedTarget.startsWith(resolvedVault + path.sep)) return;
+      const tmpPath = `${resolvedTarget}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(deviceProfileState, null, 2), 'utf8');
+      fs.renameSync(tmpPath, resolvedTarget);
+    } catch {
+      // Non-fatal persistence error
+    }
+  }
+
+  const govProvisioningStateFilePath = path.join(vaultDir, 'gov-provisioning-state.json');
+  let govProvisioningState: GovProvisioningState = createInitialGovProvisioningState(
+    platformActivationState.targetName || serverLaunchState.targetName
+  );
+
+  try {
+    if (fs.existsSync(govProvisioningStateFilePath)) {
+      const saved = JSON.parse(fs.readFileSync(govProvisioningStateFilePath, 'utf8'));
+      if (saved && typeof saved === 'object') {
+        govProvisioningState = {
+          companyName:
+            sanitizeLaunchTargetName(saved.companyName || platformActivationState.targetName),
+          accounts: Array.isArray(saved.accounts) ? saved.accounts.slice(-200) : [],
+          requests: Array.isArray(saved.requests) ? saved.requests.slice(-500) : [],
+          auditLog: Array.isArray(saved.auditLog) ? saved.auditLog.slice(-200) : [],
+        };
+      }
+    }
+  } catch {
+    // Keep clean initial provisioning queue state
+  }
+
+  function persistGovProvisioningState(): void {
+    try {
+      fs.mkdirSync(vaultDir, { recursive: true });
+      const resolvedVault = path.resolve(vaultDir);
+      const resolvedTarget = path.resolve(govProvisioningStateFilePath);
+      if (!resolvedTarget.startsWith(resolvedVault + path.sep)) return;
+      const tmpPath = `${resolvedTarget}.tmp`;
+      fs.writeFileSync(
+        tmpPath,
+        JSON.stringify(
+          {
+            ...govProvisioningState,
+            accounts: govProvisioningState.accounts.slice(-200),
+            requests: govProvisioningState.requests.slice(-500),
+            auditLog: govProvisioningState.auditLog.slice(-200),
+          },
+          null,
+          2
+        ),
+        'utf8'
+      );
+      fs.renameSync(tmpPath, resolvedTarget);
+    } catch {
+      // Non-fatal persistence error
+    }
+  }
+
+  const esimProfilesFilePath = path.join(vaultDir, 'esim-profiles.json');
+  let esimProfilesState: EsimProfileSpecRecord[] = [];
+  try {
+    if (fs.existsSync(esimProfilesFilePath)) {
+      const saved = JSON.parse(fs.readFileSync(esimProfilesFilePath, 'utf8'));
+      if (Array.isArray(saved?.profiles)) {
+        esimProfilesState = saved.profiles.slice(-100);
+      }
+    }
+  } catch {
+    // Keep clean initial eSIM specifications list
+  }
+
+  function persistEsimProfilesState(): void {
+    try {
+      fs.mkdirSync(vaultDir, { recursive: true });
+      const resolvedVault = path.resolve(vaultDir);
+      const resolvedTarget = path.resolve(esimProfilesFilePath);
+      if (!resolvedTarget.startsWith(resolvedVault + path.sep)) return;
+      const tmpPath = `${resolvedTarget}.tmp`;
+      fs.writeFileSync(
+        tmpPath,
+        JSON.stringify({ version: ESIM_SPEC_VERSION, profiles: esimProfilesState.slice(-100) }, null, 2),
+        'utf8'
+      );
+      fs.renameSync(tmpPath, resolvedTarget);
+    } catch {
+      // Non-fatal persistence error
+    }
+  }
+
+  function appendProvisioningAudit(action: string, detail: string): ProvisioningAuditEntry {
+    const prevHash =
+      govProvisioningState.auditLog.length > 0
+        ? govProvisioningState.auditLog[govProvisioningState.auditLog.length - 1].entryHash
+        : '0'.repeat(16);
+    const seq = govProvisioningState.auditLog.length + 1;
+    const timestamp = new Date().toISOString();
+    const safeAction = sanitizeProvText(action, 48);
+    const safeDetail = sanitizeProvText(detail, 200);
+    const entryHash = crypto
+      .createHash('sha256')
+      .update(`${seq}|${prevHash}|${timestamp}|${safeAction}|${safeDetail}`)
+      .digest('hex')
+      .slice(0, 16);
+    const entry: ProvisioningAuditEntry = {
+      seq,
+      id: `pa-${seq}-${entryHash.slice(0, 6)}`,
+      action: safeAction,
+      detail: safeDetail,
+      timestamp,
+      prevHash,
+      entryHash,
+    };
+    govProvisioningState.auditLog.push(entry);
+    if (govProvisioningState.auditLog.length > 200) {
+      govProvisioningState.auditLog.shift();
+    }
+    return entry;
+  }
+
   function appendTalkieTransmission(entry: {
     channelId?: TalkieRadioState['activeChannelId'];
     sender: string;
@@ -6380,6 +6676,39 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
         linkedTab: 'framework-network',
         realtimeStream: '/api/unified-server/stream',
       },
+      {
+        id: 'srv-safety-scanner',
+        name: 'Public Safety Scanner & Equipment Reference',
+        group: 'integrations',
+        apiPrefix: '/api/safety-scanner/*',
+        protocol: 'Public Feeds / Band Ref / Field Log',
+        status: 'online',
+        detail: `${publicSafetyState.activeBandId} · ${LE_EQUIPMENT_CATALOG.length} eq types · ${publicSafetyState.logs.length} log(s)`,
+        linkedTab: 'framework-network',
+        realtimeStream: '/api/unified-server/stream',
+      },
+      {
+        id: 'srv-device-profile',
+        name: 'Device Profile & Workspace Link',
+        group: 'integrations',
+        apiPrefix: '/api/device-profile/*',
+        protocol: 'Masked SHA-256 Profile / PWA',
+        status: 'online',
+        detail: `${deviceProfileState.deviceName} (${deviceProfileState.modelNumber}) · ${deviceProfileState.linkedSubsystems.length}/6 linked`,
+        linkedTab: 'framework-network',
+        realtimeStream: '/api/unified-server/stream',
+      },
+      {
+        id: 'srv-gov-provisioning',
+        name: 'B2G & International Cellular Provisioning Server',
+        group: 'ledgers',
+        apiPrefix: '/api/gov-provisioning/*',
+        protocol: 'Workflow Queue / Hash Ledger / CSV',
+        status: 'online',
+        detail: `${govProvisioningState.accounts.length} org(s) · ${govProvisioningState.requests.length} req(s) · ${CARRIER_ADAPTER_CATALOG.length} adapter slot(s)`,
+        linkedTab: 'framework-network',
+        realtimeStream: '/api/unified-server/stream',
+      },
     ];
   }
 
@@ -6579,6 +6908,35 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
     });
   }
 
+  function getPublicSafetySnapshot(): PublicSafetyScannerSnapshot {
+    return evaluatePublicSafetySnapshot({
+      state: publicSafetyState,
+      targetName: sanitizeLaunchTargetName(platformActivationState.targetName || serverLaunchState.targetName),
+    });
+  }
+
+  function getDeviceProfileSnapshot(): DeviceProfileSnapshot {
+    return evaluateDeviceProfileSnapshot({
+      state: deviceProfileState,
+      targetName: sanitizeLaunchTargetName(platformActivationState.targetName || serverLaunchState.targetName),
+    });
+  }
+
+  function getGovProvisioningSnapshot(): GovProvisioningSnapshot {
+    const envPresence: Record<string, boolean> = {};
+    for (const adapter of CARRIER_ADAPTER_CATALOG) {
+      for (const envKey of adapter.requiredEnvVars) {
+        if (!(envKey in envPresence)) {
+          envPresence[envKey] = Boolean(process.env[envKey]?.trim());
+        }
+      }
+    }
+    return evaluateGovProvisioningSnapshot({
+      state: govProvisioningState,
+      envPresence,
+    });
+  }
+
   getActiveMultiAgentContext = () => {
     const burnSnap = getBurnNoticeAiSnapshot();
     const unifiedSnap = getUnifiedServerSnapshot();
@@ -6589,7 +6947,10 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
     const phoneAiSnap = getPhoneAiHubSnapshot();
     const masterSnap = getMasterTriggerSnapshot();
     const talkieSnap = getTalkieRadioSnapshot();
-    return `${multiAgentSupervisor.getAiContextSummary()} ${buildConnectivityContextLine(lastConnectivitySnapshot)} ${buildBurnNoticeAiContextLine(burnSnap.metrics)} ${buildUnifiedServerContextLine(unifiedSnap)} ${buildAiRiseContextLine(aiRiseSnap)} ${buildVibeCheckContextLine(vibeSnap)} ${buildPlatformContextLine(platformSnap)} ${buildOmegaNexusContextLine(omegaSnap)} ${buildPhoneAiHubContextLine(phoneAiSnap)} ${buildMasterTriggerContextLine(masterSnap)} ${buildTalkieRadioContextLine(talkieSnap)}`;
+    const safetySnap = getPublicSafetySnapshot();
+    const deviceSnap = getDeviceProfileSnapshot();
+    const provSnap = getGovProvisioningSnapshot();
+    return `${multiAgentSupervisor.getAiContextSummary()} ${buildConnectivityContextLine(lastConnectivitySnapshot)} ${buildBurnNoticeAiContextLine(burnSnap.metrics)} ${buildUnifiedServerContextLine(unifiedSnap)} ${buildAiRiseContextLine(aiRiseSnap)} ${buildVibeCheckContextLine(vibeSnap)} ${buildPlatformContextLine(platformSnap)} ${buildOmegaNexusContextLine(omegaSnap)} ${buildPhoneAiHubContextLine(phoneAiSnap)} ${buildMasterTriggerContextLine(masterSnap)} ${buildTalkieRadioContextLine(talkieSnap)} ${buildPublicSafetyContextLine(safetySnap)} ${buildDeviceProfileContextLine(deviceSnap)} ${buildGovProvisioningContextLine(provSnap)}`;
   };
 
   app.get('/api/multi-agents/status', (_req, res) => {
@@ -7522,6 +7883,39 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
       status: 'pass',
       latencyMs: Math.max(0.1, Math.round((performance.now() - t9) * 10) / 10),
       detail: `${talkieSnap.mode} · ${talkieSnap.activeChannel.code} · ${talkieSnap.standbyPhone} · ${talkieSnap.wakeCount} wake(s)`,
+    });
+
+    const t10 = performance.now();
+    const safetySnap = getPublicSafetySnapshot();
+    checks.push({
+      id: 'probe-safety-scanner',
+      label: 'Public Safety Scanner Reference',
+      path: '/api/safety-scanner/status',
+      status: 'pass',
+      latencyMs: Math.max(0.1, Math.round((performance.now() - t10) * 10) / 10),
+      detail: `${safetySnap.activeBand.code} · ${safetySnap.bands.length} bands · ${safetySnap.equipmentCounts.total} equipment specs · ${safetySnap.logCount} log(s)`,
+    });
+
+    const t11 = performance.now();
+    const deviceSnap = getDeviceProfileSnapshot();
+    checks.push({
+      id: 'probe-device-profile',
+      label: 'Device Profile Workspace Link',
+      path: '/api/device-profile/status',
+      status: 'pass',
+      latencyMs: Math.max(0.1, Math.round((performance.now() - t11) * 10) / 10),
+      detail: `${deviceSnap.deviceName} (${deviceSnap.modelNumber}) · ${deviceSnap.mode} · ${deviceSnap.linkedCount}/${deviceSnap.totalSubsystems} linked`,
+    });
+
+    const t12 = performance.now();
+    const provSnap = getGovProvisioningSnapshot();
+    checks.push({
+      id: 'probe-gov-provisioning',
+      label: 'B2G Cellular Provisioning Server',
+      path: '/api/gov-provisioning/status',
+      status: 'pass',
+      latencyMs: Math.max(0.1, Math.round((performance.now() - t12) * 10) / 10),
+      detail: `${provSnap.metrics.totalAccounts} org(s) · ${provSnap.metrics.totalRequests} req(s) · ${provSnap.adapters.length} adapter slot(s)`,
     });
 
     const passed = checks.filter((c) => c.status === 'pass').length;
@@ -9007,6 +9401,501 @@ Write elite, production-grade, highly optimized Python code and CS Principles ar
     broadcastUnifiedServerEvent('sync', unifiedServer);
 
     res.json({ ok: true, talkieRadio, unifiedServer });
+  });
+
+  // Public Safety Scanner & Law Enforcement Equipment Reference Routes
+  app.get('/api/safety-scanner/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      safetyScanner: getPublicSafetySnapshot(),
+    });
+  });
+
+  app.post('/api/safety-scanner/config', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body || {};
+
+    if (typeof body.activeBandId === 'string') {
+      publicSafetyState.activeBandId = sanitizeBandId(body.activeBandId);
+    }
+    if (Array.isArray(body.heldBandIds)) {
+      const validIds = new Set(PUBLIC_SAFETY_BANDS.map((b) => b.id));
+      publicSafetyState.heldBandIds = body.heldBandIds
+        .filter((id: unknown): id is string => typeof id === 'string' && validIds.has(id))
+        .slice(0, PUBLIC_SAFETY_BANDS.length);
+    }
+    if (typeof body.toggleHoldBandId === 'string') {
+      const bandId = sanitizeBandId(body.toggleHoldBandId);
+      const exists = publicSafetyState.heldBandIds.includes(bandId);
+      publicSafetyState.heldBandIds = exists
+        ? publicSafetyState.heldBandIds.filter((id) => id !== bandId)
+        : [...publicSafetyState.heldBandIds, bandId];
+    }
+    if (typeof body.mutedAudio === 'boolean') {
+      publicSafetyState.mutedAudio = body.mutedAudio;
+    }
+    if (body.squelchLevel !== undefined) {
+      publicSafetyState.squelchLevel = sanitizeSquelchLevel(body.squelchLevel);
+    }
+    if (typeof body.customStreamLabel === 'string') {
+      publicSafetyState.customStreamLabel = sanitizeScannerText(body.customStreamLabel, 80);
+    }
+    if (typeof body.customStreamUrl === 'string') {
+      const rawUrl = body.customStreamUrl.trim();
+      if (rawUrl && !sanitizeCustomStreamUrl(rawUrl)) {
+        res.status(400).json({
+          ok: false,
+          error: 'Only valid http:// or https:// public stream URLs are allowed.',
+        });
+        return;
+      }
+      publicSafetyState.customStreamUrl = sanitizeCustomStreamUrl(rawUrl);
+    }
+    if (typeof body.lastScanNote === 'string') {
+      publicSafetyState.lastScanNote = sanitizeScannerText(body.lastScanNote, 200);
+    }
+
+    persistPublicSafetyState();
+    const safetyScanner = getPublicSafetySnapshot();
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('safety-scanner', safetyScanner);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+
+    res.json({ ok: true, safetyScanner, unifiedServer });
+  });
+
+  app.post('/api/safety-scanner/log', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body || {};
+    const title = sanitizeScannerText(body.title, 100);
+    if (!title) {
+      res.status(400).json({ ok: false, error: 'Title is required for a scanner or sighting log entry.' });
+      return;
+    }
+    const equipmentId = sanitizeEquipmentId(body.equipmentId);
+    const equipmentSpec = equipmentId
+      ? LE_EQUIPMENT_CATALOG.find((e) => e.id === equipmentId) ?? null
+      : null;
+
+    const entry: PublicSafetyLogEntry = {
+      id: `psl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      kind: sanitizeLogKind(body.kind),
+      title,
+      equipmentId,
+      equipmentName: equipmentSpec ? equipmentSpec.name : null,
+      frequencyLabel: sanitizeScannerText(body.frequencyLabel, 48),
+      locationLabel: sanitizeScannerText(body.locationLabel, 80),
+      notes: sanitizeScannerText(body.notes, 280),
+      timestamp: new Date().toISOString(),
+    };
+
+    publicSafetyState.logs.push(entry);
+    if (publicSafetyState.logs.length > 60) {
+      publicSafetyState.logs.splice(0, publicSafetyState.logs.length - 60);
+    }
+    publicSafetyState.lastScanNote = `Logged ${entry.kind}: ${entry.title}`;
+
+    persistPublicSafetyState();
+    const safetyScanner = getPublicSafetySnapshot();
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('safety-scanner', safetyScanner);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+
+    res.json({ ok: true, entry, safetyScanner, unifiedServer });
+  });
+
+  app.delete('/api/safety-scanner/log/:id', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    const before = publicSafetyState.logs.length;
+    publicSafetyState.logs = publicSafetyState.logs.filter((item) => item.id !== id);
+    if (publicSafetyState.logs.length === before) {
+      res.status(404).json({ ok: false, error: 'Log entry not found.' });
+      return;
+    }
+    persistPublicSafetyState();
+    const safetyScanner = getPublicSafetySnapshot();
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('safety-scanner', safetyScanner);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+    res.json({ ok: true, safetyScanner, unifiedServer });
+  });
+
+  // Device Profile & Workspace Link Routes (never persists raw serial/IMEI plaintext)
+  app.get('/api/device-profile/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      deviceProfile: getDeviceProfileSnapshot(),
+    });
+  });
+
+  app.post('/api/device-profile/save', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body || {};
+    const nowIso = new Date().toISOString();
+
+    if (typeof body.deviceName === 'string' && body.deviceName.trim()) {
+      deviceProfileState.deviceName = sanitizeDeviceText(body.deviceName, 80) || DEFAULT_DEVICE_NAME;
+    }
+    if (typeof body.modelNumber === 'string' && body.modelNumber.trim()) {
+      deviceProfileState.modelNumber = sanitizeDeviceText(body.modelNumber, 40) || DEFAULT_DEVICE_MODEL;
+    }
+    if (body.platform === 'android' || body.platform === 'ios' || body.platform === 'other') {
+      deviceProfileState.platform = body.platform;
+    }
+    if (body.mode === 'configured' || body.mode === 'linked' || body.mode === 'standby') {
+      deviceProfileState.mode = body.mode;
+      if (body.mode === 'linked' && !deviceProfileState.activatedAt) {
+        deviceProfileState.activatedAt = nowIso;
+      }
+    }
+    if (Array.isArray(body.linkedSubsystems)) {
+      deviceProfileState.linkedSubsystems = sanitizeDeviceSubsystems(body.linkedSubsystems);
+    }
+    if (typeof body.notes === 'string') {
+      deviceProfileState.notes = sanitizeDeviceText(body.notes, 240);
+    }
+
+    // Store only masked tail + truncated SHA-256 fingerprint (never raw serial or IMEI)
+    if (typeof body.serial === 'string' && body.serial.trim()) {
+      const cleaned = sanitizeSerialInput(body.serial);
+      if (cleaned.length < 4) {
+        res.status(400).json({ ok: false, error: 'Serial number must contain at least 4 alphanumeric characters.' });
+        return;
+      }
+      deviceProfileState.maskedSerial = maskSerial(cleaned);
+      deviceProfileState.serialFingerprint = crypto
+        .createHash('sha256')
+        .update(`apex-serial:${cleaned}`)
+        .digest('hex')
+        .slice(0, 12);
+    }
+
+    if (typeof body.imei === 'string' && body.imei.trim()) {
+      const digits = normalizeImeiDigits(body.imei);
+      if (digits.length !== 15) {
+        res.status(400).json({ ok: false, error: 'IMEI must contain exactly 15 digits.' });
+        return;
+      }
+      deviceProfileState.maskedImei = maskImei(digits);
+      deviceProfileState.imeiLuhnValid = validateImeiLuhn(digits);
+      deviceProfileState.imeiFingerprint = crypto
+        .createHash('sha256')
+        .update(`apex-imei:${digits}`)
+        .digest('hex')
+        .slice(0, 12);
+    }
+
+    deviceProfileState.lastUpdatedAt = nowIso;
+    if (!deviceProfileState.activatedAt && deviceProfileState.mode === 'linked') {
+      deviceProfileState.activatedAt = nowIso;
+    }
+
+    persistDeviceProfileState();
+    const deviceProfile = getDeviceProfileSnapshot();
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('device-profile', deviceProfile);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+
+    res.json({ ok: true, deviceProfile, unifiedServer });
+  });
+
+  app.post('/api/device-profile/clear-identifiers', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    deviceProfileState.maskedSerial = '';
+    deviceProfileState.serialFingerprint = '';
+    deviceProfileState.maskedImei = '';
+    deviceProfileState.imeiFingerprint = '';
+    deviceProfileState.imeiLuhnValid = null;
+    deviceProfileState.lastUpdatedAt = new Date().toISOString();
+
+    persistDeviceProfileState();
+    const deviceProfile = getDeviceProfileSnapshot();
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('device-profile', deviceProfile);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+
+    res.json({ ok: true, deviceProfile, unifiedServer });
+  });
+
+  // B2G & International Cellular Provisioning Server Routes
+  // Workflow queue & compliance ledger only — NOT connected to live carrier cores.
+  app.get('/api/gov-provisioning/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      govProvisioning: getGovProvisioningSnapshot(),
+    });
+  });
+
+  app.post('/api/gov-provisioning/company', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const name = sanitizeLaunchTargetName(req.body?.companyName);
+    govProvisioningState.companyName = name;
+    appendProvisioningAudit('company-updated', `Company profile set to "${name}"`);
+    persistGovProvisioningState();
+    const govProvisioning = getGovProvisioningSnapshot();
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('gov-provisioning', govProvisioning);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+    res.json({ ok: true, govProvisioning, unifiedServer });
+  });
+
+  app.post('/api/gov-provisioning/accounts', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body || {};
+    const name = sanitizeProvText(body.name, 100);
+    if (!name) {
+      res.status(400).json({ ok: false, error: 'Organization / agency name is required.' });
+      return;
+    }
+    const account: GovAgencyAccount = {
+      id: `org-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      countryCode: sanitizeCountryCode(body.countryCode),
+      scope: sanitizeAccountScope(body.scope),
+      contractRef: sanitizeProvText(body.contractRef, 60),
+      complianceFramework: sanitizeProvText(body.complianceFramework, 60) || 'KYC / Local Telecom Review',
+      contactRole: sanitizeProvText(body.contactRole, 60) || 'Telecom Administrator',
+      createdAt: new Date().toISOString(),
+    };
+    govProvisioningState.accounts.push(account);
+    if (govProvisioningState.accounts.length > 200) {
+      govProvisioningState.accounts.shift();
+    }
+    appendProvisioningAudit(
+      'account-created',
+      `${account.name} (${account.countryCode} · ${account.scope})`
+    );
+    persistGovProvisioningState();
+    const govProvisioning = getGovProvisioningSnapshot();
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('gov-provisioning', govProvisioning);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+    res.json({ ok: true, account, govProvisioning, unifiedServer });
+  });
+
+  app.delete('/api/gov-provisioning/accounts/:id', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    const target = govProvisioningState.accounts.find((a) => a.id === id);
+    if (!target) {
+      res.status(404).json({ ok: false, error: 'Organization account not found.' });
+      return;
+    }
+    govProvisioningState.accounts = govProvisioningState.accounts.filter((a) => a.id !== id);
+    govProvisioningState.requests = govProvisioningState.requests.filter((r) => r.accountId !== id);
+    appendProvisioningAudit('account-deleted', `Removed ${target.name} (${target.countryCode})`);
+    persistGovProvisioningState();
+    const govProvisioning = getGovProvisioningSnapshot();
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('gov-provisioning', govProvisioning);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+    res.json({ ok: true, govProvisioning, unifiedServer });
+  });
+
+  app.post('/api/gov-provisioning/requests', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body || {};
+    const accountId = typeof body.accountId === 'string' ? body.accountId.trim() : '';
+    const account = govProvisioningState.accounts.find((a) => a.id === accountId);
+    if (!account) {
+      res.status(400).json({ ok: false, error: 'Select a valid organization account first.' });
+      return;
+    }
+    const deviceModel = sanitizeProvText(body.deviceModel, 60);
+    if (!deviceModel) {
+      res.status(400).json({ ok: false, error: 'Device model is required.' });
+      return;
+    }
+    const imeiCheck = sanitizeImeiForQueue(body.imei);
+    if (!imeiCheck.validFormat) {
+      res.status(400).json({ ok: false, error: 'If provided, IMEI must contain exactly 15 digits.' });
+      return;
+    }
+    const carrierAdapterId = sanitizeCarrierAdapterId(body.carrierAdapterId);
+    const adapter =
+      CARRIER_ADAPTER_CATALOG.find((a) => a.id === carrierAdapterId) ?? CARRIER_ADAPTER_CATALOG[0];
+    const nowIso = new Date().toISOString();
+    const imeiFingerprint = imeiCheck.digits
+      ? crypto
+          .createHash('sha256')
+          .update(`apex-b2g-imei:${imeiCheck.digits}`)
+          .digest('hex')
+          .slice(0, 12)
+      : '';
+
+    const record: ProvisioningRequestRecord = {
+      id: `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      accountId: account.id,
+      accountName: account.name,
+      countryCode: account.countryCode,
+      deviceModel,
+      simType: sanitizeSimType(body.simType),
+      carrierAdapterId: adapter.id,
+      carrierAdapterName: adapter.name,
+      maskedImei: imeiCheck.masked,
+      imeiFingerprint,
+      imeiLuhnValid: imeiCheck.luhnValid,
+      status: 'compliance-review',
+      notes: sanitizeProvText(body.notes, 200),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    govProvisioningState.requests.push(record);
+    if (govProvisioningState.requests.length > 500) {
+      govProvisioningState.requests.shift();
+    }
+    appendProvisioningAudit(
+      'request-queued',
+      `${record.id} · ${account.name} · ${record.deviceModel} (${record.simType})`
+    );
+    persistGovProvisioningState();
+    const govProvisioning = getGovProvisioningSnapshot();
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('gov-provisioning', govProvisioning);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+    res.json({ ok: true, request: record, govProvisioning, unifiedServer });
+  });
+
+  app.patch('/api/gov-provisioning/requests/:id', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    const record = govProvisioningState.requests.find((r) => r.id === id);
+    if (!record) {
+      res.status(404).json({ ok: false, error: 'Provisioning request not found.' });
+      return;
+    }
+    const nextStatus = sanitizeProvisioningStatus(req.body?.status);
+    record.status = nextStatus;
+    record.updatedAt = new Date().toISOString();
+    appendProvisioningAudit('request-status', `${record.id} -> ${nextStatus}`);
+    persistGovProvisioningState();
+    const govProvisioning = getGovProvisioningSnapshot();
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('gov-provisioning', govProvisioning);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+    res.json({ ok: true, request: record, govProvisioning, unifiedServer });
+  });
+
+  app.delete('/api/gov-provisioning/requests/:id', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    const before = govProvisioningState.requests.length;
+    govProvisioningState.requests = govProvisioningState.requests.filter((r) => r.id !== id);
+    if (govProvisioningState.requests.length === before) {
+      res.status(404).json({ ok: false, error: 'Provisioning request not found.' });
+      return;
+    }
+    appendProvisioningAudit('request-deleted', `Deleted ${id}`);
+    persistGovProvisioningState();
+    const govProvisioning = getGovProvisioningSnapshot();
+    const unifiedServer = getUnifiedServerSnapshot(req);
+    broadcastUnifiedServerEvent('gov-provisioning', govProvisioning);
+    broadcastUnifiedServerEvent('sync', unifiedServer);
+    res.json({ ok: true, govProvisioning, unifiedServer });
+  });
+
+  app.get('/api/gov-provisioning/export.csv', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="b2g-provisioning-batch.csv"');
+    const csv = buildProvisioningExportCsv(govProvisioningState.requests);
+    res.send(csv);
+  });
+
+  app.get('/api/gov-provisioning/esim-profiles', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      version: ESIM_SPEC_VERSION,
+      profiles: esimProfilesState,
+      honestNotice: ESIM_HONEST_NOTICE,
+    });
+  });
+
+  app.post('/api/gov-provisioning/esim-profiles', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body || {};
+    const label = sanitizeEsimText(body.label, 80);
+    const carrierName = sanitizeEsimText(body.carrierName, 80);
+    if (!label) {
+      res.status(400).json({ ok: false, error: 'Profile label is required.' });
+      return;
+    }
+    if (!carrierName) {
+      res.status(400).json({ ok: false, error: 'Carrier or MVNO name is required.' });
+      return;
+    }
+    const eidCheck = sanitizeEidForSpec(body.eid);
+    if (!eidCheck.validFormat) {
+      res.status(400).json({ ok: false, error: 'Optional EID must be exactly 32 digits.' });
+      return;
+    }
+    const eidFingerprint = eidCheck.digits
+      ? crypto.createHash('sha256').update(eidCheck.digits).digest('hex').slice(0, 12)
+      : '';
+    const record: EsimProfileSpecRecord = {
+      id: `esim-${crypto.randomBytes(4).toString('hex')}`,
+      label,
+      deviceModel: sanitizeEsimText(body.deviceModel, 80) || 'Samsung Galaxy A37 5G (SM-A376U)',
+      standard: sanitizeEsimStandard(body.standard),
+      carrierName,
+      countryCode: sanitizeEsimCountry(body.countryCode),
+      planType: sanitizeEsimPlanType(body.planType),
+      apn: sanitizeEsimText(body.apn, 64),
+      roamingEnabled: Boolean(body.roamingEnabled),
+      maskedEid: eidCheck.masked,
+      eidFingerprint,
+      eidChecksumValid: eidCheck.checksumValid,
+      notes: sanitizeEsimText(body.notes, 240),
+      createdAt: new Date().toISOString(),
+    };
+    esimProfilesState.push(record);
+    if (esimProfilesState.length > 100) {
+      esimProfilesState.shift();
+    }
+    persistEsimProfilesState();
+    appendProvisioningAudit('esim-spec-created', `${record.id} (${record.standard} · ${record.countryCode})`);
+    persistGovProvisioningState();
+    res.json({
+      ok: true,
+      profile: record,
+      profiles: esimProfilesState,
+      honestNotice: ESIM_HONEST_NOTICE,
+    });
+  });
+
+  app.delete('/api/gov-provisioning/esim-profiles/:id', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    const before = esimProfilesState.length;
+    esimProfilesState = esimProfilesState.filter((p) => p.id !== id);
+    if (esimProfilesState.length === before) {
+      res.status(404).json({ ok: false, error: 'eSIM specification not found.' });
+      return;
+    }
+    persistEsimProfilesState();
+    appendProvisioningAudit('esim-spec-deleted', `Deleted ${id}`);
+    persistGovProvisioningState();
+    res.json({ ok: true, profiles: esimProfilesState });
+  });
+
+  app.get('/api/gov-provisioning/esim-profiles/:id/export.json', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    const record = esimProfilesState.find((p) => p.id === id);
+    if (!record) {
+      res.status(404).json({ ok: false, error: 'eSIM specification not found.' });
+      return;
+    }
+    const safeId = record.id.replace(/[^a-zA-Z0-9_-]/g, '');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="esim-spec-${safeId}.json"`);
+    res.send(JSON.stringify(buildEsimOrderSpecJson(record), null, 2));
   });
 
   app.post('/api/multi-agents/config', (req, res) => {
